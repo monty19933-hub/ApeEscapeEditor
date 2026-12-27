@@ -21,8 +21,8 @@ MODE = 0x800F447C
 HUB = 0x58
 # The program for choosing a level (docs/re/level-titles.md) and where it is loaded.
 ALL_AT = 0x800F44D6                  # s16, all monkeys of the level by the game's table
-WORLD = 0x80139BC4                   # choice of a level: the world, and 8 bytes on the level in it (found by stepping through all of them)
-WORLDS = (3, 3, 1, 3, 3, 3, 1, 3, 1)  # levels in each; the last one is Specter's Land
+WORLD = 0x80139BC4                   # choice of a level: the world, and 8 bytes on the level in it
+WORLDS = (3, 3, 1, 3, 3, 1, 3, 3, 1)  # levels in each: the ones with a single level are the races and Specter's Land
 CHOICE, CHOICE_AT = bytes(aelib.member(0x189)[:48]), 0x80136000
 PROGRAMS = {bytes(aelib.member(m)[:48]): m for m in range(0x180, 0x1B1) if aelib.hed()[m]} if os.environ.get('PLAY_TALK') else {}
 TRAINING = range(0x5C, 0x63)
@@ -574,8 +574,8 @@ class Player:
             return self.area if self.area != was else None
         try:
             e.wait_frames(400, stall=25)
-            same = 0; at = self.selected()
-            while at != self.done and same < 6:      # a press can get lost, and at either end nothing moves
+            same = 0; at = self.selected(); end = time.time() + 120
+            while at != self.done and same < 6 and time.time() < end:      # a press can get lost, and at either end nothing moves
                 e.press('LEFT' if at > self.done else 'RIGHT', 6, 90); now = self.selected(); same = same + 1 if now == at else 0; at = now
             self.pic('choice')
             if at != self.done:

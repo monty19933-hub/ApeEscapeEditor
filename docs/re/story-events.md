@@ -57,6 +57,14 @@ The lock is written even if there is no such scene. New land therefore keeps eve
 
 So in those three places catching monkeys alone never ends the level, on the original disc as well.
 
+## Choosing a level
+
+While the choice is open (program `0x189` at `0x80136000`, main program state 7) the main loop stands still. The world chosen is
+the u32 `0x80139BC4`, the level in it `0x80139BCC` (both from 0). Levels in the worlds, in order: 3, 3, 1, 3, 3, 1, 3, 3, 1; the
+single ones are the two races and Specter's Land. Checked by stepping through all 21 entries (G). The choice opens at the
+level visited last and does not go round at either end. The last arena appears to the right of Specter's Land once all 204
+monkeys are caught (G).
+
 ## Training
 
 Finished trainings: bits of the u32 `0x800DFDCC`; bit of each training room `5C`…`62` at `0x800B38C0` = 1, 2, 3, 6, 4,
