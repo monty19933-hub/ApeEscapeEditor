@@ -191,7 +191,7 @@ function RandomLevelsWindow({ mode, drawing }: { mode: 'level' | 'game'; drawing
         {mode === 'game' && !busy && <GameList stages={stages} stay={stay} own={own} set={(s) => { setStay(s); setDone(null); }} colours={paintToo} setColours={wish.world === 'own' ? undefined : (on) => { setPaintToo(on); setDone(null); }} />}
         {mode === 'level' && areaId === null && <p className="mix-note">Pick a room on the left first, or make the whole game anew.</p>}
         {mode === 'level' && areaId !== null && can && !can.has(areaId) && (paint.has(areaId)
-          ? <p className="mix-note">{roomLabel(game, areaId)} has to keep its land: what happens here is tied to it. {onlyColours && !painted.length ? (wish.world === 'own' ? 'Choose another style to give it new colours.' : 'You chose its colours yourself, in “Sky & Ground”.') : 'It gets the colours of the style.'}</p>
+          ? <p className="mix-note">{roomLabel(game, areaId)} has to keep its land: what happens here is tied to it. {onlyColours && !painted.length ? (wish.world === 'own' ? 'Choose another style to give it new colours.' : 'You chose its colours yourself, in “Sky & Ground”.') : 'It gets the colours of the style, and a few plants where they fit.'}</p>
           : <p className="mix-note">{roomLabel(game, areaId)} stays as it is.</p>)}
         {replaced.length > 0 && !busy && !done && <p className="mix-note warn">What you changed in {replaced.length === 1 ? roomLabel(game, replaced[0]) : `${replaced.length} of these rooms`} goes. Undo brings it back.</p>}
         {error && <div className="error">{error}</div>}

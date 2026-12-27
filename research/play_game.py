@@ -1,8 +1,9 @@
 """Plays random levels like somebody at the pad: walks, jumps, runs after monkeys and swings the net at them.
 
 play_game.py <cue> <map.json> <out dir> [--from STAGE] [--to STAGE] [--only 3,1b] [--minutes N for each level]
-play_game.py <cue> <map.json> <out dir> --chain [--quick] [--minutes N]      one level after another, through the Time Station
-                                                                     (--quick: one monkey is enough)
+play_game.py <cue> <map.json> <out dir> --chain [--quick] [--all] [--courses courses.json] [--minutes N]
+                          one level after another, through the Time Station, trainings, races and bosses included, to the
+                          credits. --quick: one monkey is enough; --all: afterwards back for all others, and the last fight
 
 map.json (one entry per room with new land): where one can stand and go, ways out, monkeys.
 Spike is never put anywhere: he goes by stick and buttons only. What is helped with: health and lives are
@@ -19,6 +20,9 @@ NEAR = int(os.environ.get('PLAY_NEAR', '210'))
 MODE = 0x800F447C
 HUB = 0x58
 # The program for choosing a level (docs/re/level-titles.md) and where it is loaded.
+ALL_AT = 0x800F44D6                  # s16, all monkeys of the level by the game's table
+WORLD = 0x80139BC4                   # choice of a level: the world, and 8 bytes on the level in it (found by stepping through all of them)
+WORLDS = (3, 3, 1, 3, 3, 3, 1, 3, 1)  # levels in each; the last one is Specter's Land
 CHOICE, CHOICE_AT = bytes(aelib.member(0x189)[:48]), 0x80136000
 PROGRAMS = {bytes(aelib.member(m)[:48]): m for m in range(0x180, 0x1B1) if aelib.hed()[m]} if os.environ.get('PLAY_TALK') else {}
 TRAINING = range(0x5C, 0x63)
@@ -30,6 +34,7 @@ PLAYING = (3, 4, 5)
 # Levels that are only over when a boss is beaten too: stage -> its room, and the story event it leaves behind.
 BOSSES = {0x11: (0x30, 1), 0x16: (0x44, 0)}; EVENTS = 0x800DFDD8
 RACES = (0x13, 0x24)   # they are run by another script
+GATE = 0x45                      # the gate room of Specter's Land
 
 
 class Room:
@@ -141,7 +146,7 @@ class Stop(Exception):
 class Player:
     def __init__(self, cue, rooms, out, limit):
         self.e = emu.launch(cue); self.rooms = {int(a): Room(d) for a, d in rooms.items()}; self.out = out
-        self.end = time.time() + limit; self.still = None; self.pics = []; self.log = []; self.helped = 0; self.netted = 0; self.swings = 0; self.deaths = 0
+        self.end = time.time() + limit; self.still = None; self.pics = []; self.log = []; self.helped = 0; self.netted = 0; self.swings = 0; self.deaths = 0; self.patience = 2
         self.steer = G.Steer(self.e); self.n = 0
 
     # -- the emulator --------------------------------------------------------------------------------------
@@ -318,7 +323,7 @@ class Player:
     # -- a level --------------------------------------------------------------------------------------------
     def level(self, stage):
         rooms = {a for a, r in self.rooms.items() if r.stage == stage}; name = self.rooms[min(rooms)].name
-        self.say(f'== {name} (stage {stage:#x}): {self.need} monkeys needed'); t0 = self.e.r32(emu.LOOPS); h0, s0 = self.helped, self.swings; tired = {}; visits = {}
+        self.say(f'== {name} (stage {stage:#x}): {self.need} monkeys needed'); t0 = time.time(); need = self.need; h0, s0 = self.helped, self.swings; tired = {}; visits = {}; dry = 0; before = None
         self.pic(name)
         while True:
             if not self.settle('the room', lambda: self.mode in PLAYING and self.area in rooms or self.area == HUB or self.area in RACES):
@@ -326,20 +331,27 @@ class Player:
             if self.area == HUB or self.area in RACES:   # Jake waits right behind the last monkey
                 break
             here = self.area; visits[here] = visits.get(here, 0) + 1
-            if stage in BOSSES and BOSSES[stage][0] in self.bosses:
-                self.e.write_mem(EVENTS + BOSSES[stage][1], b'\5')     # a room left behind writes its own older note over it
+            for k in [k for k in tired if k[0] == here]:      # whoever got away is hunted anew
+                del tired[k]
             self.e.wait_frames(30, stall=20); self.exact(True); self.steer = G.Steer(self.e); self.e.press('CROSS', 4, 8)
-            door = next((x for x in self.rooms[here].exits if stage in BOSSES and x['to'] == BOSSES[stage][0] and x['to'] not in self.bosses), None)
+            # Enough monkeys, but the level is not over before its boss is beaten: to the boss's door.
+            boss = BOSSES[stage][0] if stage in BOSSES and BOSSES[stage][0] not in self.bosses and self.caught >= self.need else None
+            door = boss is not None and next((x for x in self.rooms[here].exits if x['to'] == boss), None)
             if door:
                 if not self.boss(here, door, BOSSES[stage][1]):
                     return False
                 continue
-            left = self.stay(here, tired)
-            if left is None:
+            left = self.stay(here, tired) if boss is None else True
+            if left is None or boss is None and stage in BOSSES and BOSSES[stage][0] not in self.bosses and self.caught >= self.need:
                 continue
             # Nothing more to do here: on to the room visited least.
+            have = self.caught, len(self.bosses)
+            dry = dry + 1 if have == before else 0; before = have
+            if dry > 6 * len(rooms) + 6:
+                all_of = struct.unpack('<h', self.e.read_mem(ALL_AT, 2))[0]
+                self.say(f'   THE LEVEL DOES NOT END: {self.caught} caught, {self.need} needed, {all_of} in all'); self.pic('no end'); return False
             outs = [x for x in self.rooms[here].exits if x['to'] in rooms]
-            outs.sort(key=lambda x: (visits.get(x['to'], 0), self.steps(here, x)))
+            outs.sort(key=lambda x: (self.rooms_to(x['to'], boss) if boss is not None else visits.get(x['to'], 0), self.steps(here, x)))
             for x in outs * 4:
                 self.settle('the talk', lambda: self.mode in PLAYING and not G.dialog_open(self.e), 10); self.exact(True); self.steer = G.Steer(self.e)
                 if self.area != here:
@@ -353,12 +365,49 @@ class Player:
                 self.say(f'   did not get there ({r}), now at {[round(v) for v in G.player_pos(self.e)]}'); self.pic('stuck')
             else:
                 self.say('  no way on from', hex(here), 'at', [round(v) for v in G.player_pos(self.e)]); self.pic('lost'); return False
-        t = (self.e.r32(emu.LOOPS) - t0) / 30
-        self.say(f'   done after {int(t // 60)}:{int(t % 60):02d} of play, {self.swings - s0} swings, helped {self.helped - h0} times'); return True
+        self.got[stage] = max(self.got.get(stage, 0), self.caught, need); t = time.time() - t0
+        self.say(f'   done after {t:.0f} s, {self.swings - s0} swings, helped {self.helped - h0} times'); return True
+
+    def rest(self, order):
+        """After the credits: into every level that still has monkeys, in the order in which the game offered them; the way
+        into the first one leads through the last training. With all monkeys caught, the last place opens."""
+        import specter
+        last = len(order) + 1; total = lambda s: sum(r.monkeys for r in self.rooms.values() if r.stage == s)
+        for k, first in enumerate(order):
+            stage = None if first in RACES else self.rooms[first].stage
+            if stage is None or self.got.get(stage, 0) >= total(stage):
+                continue
+            self.say(f'== back to level {k + 1} for {total(stage) - self.got.get(stage, 0)} more'); self.done = k; here = self.next_level()
+            if here not in self.rooms or self.rooms[here].stage != stage:
+                self.say('   that led to', here and hex(here)); self.pic('elsewhere'); return False
+            if not self.level(stage):
+                return False
+        for _ in range(3):                       # Specter's Land: only the rooms where somebody was missed
+            if not self.missed:
+                break
+            self.say('== back to Specter\'s Land, into', [f'{a:02x}' for a in sorted(self.missed)]); self.done = len(order); here = self.next_level()
+            if here != GATE:
+                self.say('   that led to', here and hex(here)); self.pic('elsewhere'); return False
+            specter.again(self)
+        self.say('== all monkeys of all levels'); self.done = last; here = self.next_level()
+        if here != 0x57:
+            self.say('   the last place did not open, but', here and hex(here)); self.pic('not open'); return False
+        end = specter.End(self); end.goal = None; end.play(500)
+        self.say('   THE VERY LAST FIGHT:', 'won, the ending seen' if getattr(end, 'ended', False) else 'not won'); return getattr(end, 'ended', False)
+
+    def rooms_to(self, here, goal):
+        """How many doors away a room is."""
+        seen, edge, n = {here}, [here], 0
+        while edge:
+            if any(x['to'] == goal for a in edge if a in self.rooms for x in self.rooms[a].exits):
+                return n
+            edge = [x['to'] for a in edge if a in self.rooms for x in self.rooms[a].exits if x['to'] not in seen and x['to'] in self.rooms and self.rooms[x['to']].stage == self.rooms[here].stage]
+            seen |= set(edge); n += 1
+        return 99
 
     def boss(self, here, door, event):
-        """The player cannot fight. He walks through the boss's door; then the boss counts as beaten, noted where the
-        game notes it itself, and the player is put back in front of the door."""
+        """Through the boss's door, and beats him (bosses.py)."""
+        import bosses
         room = door['to']; self.say(f'  from {here:02x} to the boss in {room:02x}')
         for _ in range(4):
             r = self.go(lambda: door['pos'], here, 90, near=20)
@@ -366,11 +415,13 @@ class Player:
                 break
         if not self.settle('the boss', lambda: self.area == room and self.mode in PLAYING, 40):
             self.pic('no boss'); return False
-        self.e.wait_frames(60, stall=20); self.pic(f'boss {room:02x}'); self.exact(False)
-        back = min(self.rooms[here].starts, key=lambda q: math.hypot(q[1] - door['pos'][0], q[3] - door['pos'][2]))[0]
-        emu.warp_to_area(self.e, here, back, timeout=60)
-        self.e.write_mem(EVENTS + event, b'\5'); self.bosses.append(room)      # leaving the room writes it too
-        self.say(f'   the boss in {room:02x} counts as beaten (not fought)'); return True
+        for n in range(3):
+            if bosses.Fight(self).play(event):
+                break
+            if n == 2 or self.area != room:
+                return False
+            self.say('   once more against the boss')
+        self.bosses.append(room); return True
 
     def race(self, area):
         """Runs Jake's race: along the course, with the Super Hoop if the game has given it to him by now."""
@@ -434,55 +485,47 @@ class Player:
             self.ready()
             at = room.nearest(G.player_pos(self.e)); best = None
             for m in G.monkeys(self.e):
-                if m['state'] in (2, 3) or tired.get((here, m['index']), 0) > 1:
+                if m['state'] in (2, 3) or tired.get((here, m['index']), 0) >= self.patience:
                     continue
                 c = room.nearest(m['pos']); w = c and room.way(at, c)
                 if w and (best is None or len(w) + 30 * tired.get((here, m['index']), 0) < best[0]):
                     best = (len(w), m['index'])
-            if best is None:
+            if best is None or (room.stage in BOSSES and BOSSES[room.stage][0] not in self.bosses and self.caught >= self.need):
                 return True
             i = best[1]; c0 = self.caught; r = self.hunt(i, here)
             if r is not None and not r and self.caught == c0:
                 tired[here, i] = tired.get((here, i), 0) + 1
                 self.say(f'  monkey {i} in {here:02x} got away (Spike {[round(v) for v in G.player_pos(self.e)]}, monkey {G.monkeys(self.e)[i]["pos"]}, state {G.monkeys(self.e)[i]["state"]})')
-                if tired[here, i] == 2:
-                    self.helped += 1
+                if tired[here, i] == self.patience:
                     try:
                         if G.capture_monkey(self.e, i, log=lambda *_: None):
-                            self.say('   caught with help')
+                            self.helped += 1; self.say('   caught with help')
                     except Exception as x:
                         self.say('   ', repr(x)[:90])
             elif self.caught > c0:
                 self.netted += 1; self.say(f'  caught {self.caught} of {self.need}: monkey {i} in {here:02x}')
 
-    def leave_training(self):
-        """New gadgets are practised in rooms of their own, which no random game changes. The player cannot do
-        that: he ticks the training off as the game's own function at 0x80097820 does (otherwise the same level
-        leads here again and again) and leaves: Pause, EXIT, Yes."""
-        e = self.e; here = self.area; self.settle('the training room', lambda: self.mode in PLAYING, 40); self.pic('training')
-        bit = e.read_mem(TRAINED_BIT + here - TRAINING[0], 1)[0]
-        for at, more in ((TRAINED, 1 << bit), (GADGETS, GADGET_OF[here - TRAINING[0]])):
-            e.write_mem(at, struct.pack('<I', e.r32(at) | more))
-        self.trained.append(here)
+    def training(self):
+        """A new gadget is practised before the level that needs it. Plays the room (train.py) and walks out of its
+        last door, into the level. Returns the room he is in then."""
+        import train
+        here = self.area
         for _ in range(3):
-            G.dismiss_dialogs(e, 30)
-            try:
-                for b, w in (('START', 60), ('SQUARE', 40), ('UP', 20), ('CROSS', 90)):
-                    e.press(b, 5, 10); e.wait_frames(w, stall=25)
-            except TimeoutError:
-                pass
-            if self.wait_choice(15):
+            if train.Course(self).play():
+                self.trained.append(here); break
+            if self.area != here or self.mode not in PLAYING:
                 break
-            self.pic('still in training')
-        a = self.choose()
-        self.say('  left the training room', hex(here), '->', a and hex(a)); return a
+        else:
+            raise Stop(f'stuck in training {here:02x}')
+        self.settle('the level after the training', lambda: self.mode in PLAYING and self.area != here, 40)
+        self.say('  after the training', hex(here), '->', hex(self.area)); return self.area
 
     def next_level(self):
         """In the Time Station: to the disc straight ahead, onto it, and into the level the game offers. Returns its first room."""
         for _ in range(4):
             a = self.offered()
             while a in TRAINING:
-                a = self.leave_training()
+                a = self.training()
             if a is not None and a != HUB:
                 return a
         return None
@@ -491,7 +534,9 @@ class Player:
         if not self.settle('the Time Station', lambda: self.mode in PLAYING, 60):
             self.say('  not in the Time Station:', hex(self.area), hex(self.mode))
         e = self.e; jumps = 0
-        self.exact(True)
+        self.exact(True); at = G.player_pos(e)
+        if self.area == HUB and self.mode in PLAYING and abs(at[0]) > 120 and not G.dialog_open(e):   # beside the way: to its middle first
+            G.walk_to(e, 0, min(at[2], 700), radius=60)
         for n in range(90):
             if self.area != HUB or self.mode not in PLAYING:
                 break
@@ -522,25 +567,37 @@ class Player:
         return False
 
     def choose(self):
-        """Goes to the newest level (as far to the right as levels are done) and enters it."""
+        """Goes to level number `done` (from 0; in the story the newest one) and enters it. The game starts at the level visited last."""
         e = self.e; was = self.area
         if not self.wait_choice(20):
             self.say('  the choice of a level never came; area', hex(was), 'mode', hex(self.mode)); self.pic('no choice')
             return self.area if self.area != was else None
         try:
             e.wait_frames(400, stall=25)
-            for _ in range(self.done):
-                e.press('RIGHT', 6, 90)
-            self.pic('choice'); e.press('CROSS', 6, 60)
+            same = 0; at = self.selected()
+            while at != self.done and same < 6:      # a press can get lost, and at either end nothing moves
+                e.press('LEFT' if at > self.done else 'RIGHT', 6, 90); now = self.selected(); same = same + 1 if now == at else 0; at = now
+            self.pic('choice')
+            if at != self.done:
+                self.say(f'   level {self.done + 1} cannot be chosen, only {at + 1}')
+            e.press('CROSS', 6, 60)
         except TimeoutError:
             pass
         self.settle('the next level', lambda: not self.choosing() and self.mode in PLAYING, 40)
         return self.area
 
     done = 0
+    got = {}                         # monkeys caught, by level
     trained = []
     bosses = []
     courses = {}
+
+    def selected(self):
+        """The number of the level chosen just now, from 0: the worlds before it, and its place in its world."""
+        world, k = self.e.r32(WORLD), self.e.r32(WORLD + 8)
+        if world > len(WORLDS) or k > 2:
+            raise Stop(f'no choice of a level: world {world:#x}, level {k:#x}')
+        return sum(WORLDS[:world]) + k
 
     def choosing(self):
         """The program for choosing a level is in memory (it stays there afterwards) and is running."""
@@ -555,13 +612,29 @@ class Player:
         w.save(f'{self.out}/{name}.png')
 
 
-def chain(cue, rooms, out, minutes, quick, courses):
-    """The game as it comes: level 1, the Time Station, the level it offers, and so on."""
-    p = Player(cue, rooms, out, minutes * 60); done = 0; p.trained = []; p.bosses = []
+def chain(cue, rooms, out, minutes, quick, courses, everything=False):
+    """The game as it comes: level 1, the Time Station, the level it offers, and so on to the credits. everything: then
+    back into the levels for all other monkeys, and Specter himself."""
+    order = []
+    p = Player(cue, rooms, out, minutes * 60); done = 0; p.trained = []; p.bosses = []; p.through = p.whole = False; p.patience = 4 if everything else 2; p.missed = set()
     p.courses = {a: c['points'] for a, c in courses.items()}
     try:
-        p.e.boot_to_gameplay(1, timeout=60); here = 1
+        for k in range(3):                       # now and then the emulator hangs while the game starts
+            try:
+                p.e.boot_to_gameplay(1, timeout=60); break
+            except TimeoutError:
+                if k == 2:
+                    raise
+                p.say('the game did not start, again'); p.e.quit(); time.sleep(3); p.e = emu.launch(cue); p.steer = G.Steer(p.e)
+        here = 1
         while here is not None:
+            if here == GATE:                         # Specter's Land has its own way through (specter.py)
+                import specter
+                p.say('== Specter\'s Land'); p.through = specter.last_level(p, all_monkeys=everything)
+                if p.through and everything:
+                    p.done = done; p.whole = p.rest(order)
+                break
+            order.append(here)
             r = p.rooms.get(here)
             if here in RACES and p.courses:
                 if not p.race(here):
@@ -581,8 +654,13 @@ def chain(cue, rooms, out, minutes, quick, courses):
             p.exact(False); p.pic('end')
         except Exception:
             pass
-        p.e.quit(); p.sheet('chain')
-    p.say(f'IN ONE GO {done} levels, monkeys netted {p.netted}, helped {p.helped}, swings {p.swings}, lives lost {p.deaths}, trainings skipped {[hex(a) for a in p.trained]}, bosses skipped {[hex(a) for a in p.bosses]}')
+        keep = os.environ.get('PLAY_KEEP') and not (p.whole if everything else p.through)      # to look into what went wrong
+        if not keep:
+            p.e.quit()
+        p.sheet('chain')
+    p.say(f'IN ONE GO {done} levels, monkeys netted {p.netted}, helped {p.helped}, swings {p.swings}, lives lost {p.deaths}, trainings played {[hex(a) for a in p.trained]}, bosses beaten {[hex(a) for a in p.bosses]}, Specter\'s Land {"played to the credits" if p.through else "not finished"}' + (f', all monkeys and the very last fight {"done" if p.whole else "not done"}' if everything else ''))
+    if keep:
+        sys.stdout.flush(); os._exit(3)
 
 
 def main():
@@ -590,7 +668,7 @@ def main():
     a = sys.argv[1:]; opt = lambda n, d: (int(a[a.index(n) + 1], 0) if n in a else d)
     os.makedirs(a[2], exist_ok=True); rooms = json.load(open(a[1]))
     if '--chain' in a:
-        return chain(a[0], rooms, a[2], opt('--minutes', 60), '--quick' in a, json.load(open(a[a.index('--courses') + 1])) if '--courses' in a else {})
+        return chain(a[0], rooms, a[2], opt('--minutes', 60), '--quick' in a, json.load(open(a[a.index('--courses') + 1])) if '--courses' in a else {}, '--all' in a)
     first = opt('--from', 1); total = [0, 0, 0, 0, 0, 0]
     only = [int(x, 16) for x in a[a.index('--only') + 1].split(',')] if '--only' in a else None
     for stage in only or range(first, opt('--to', first) + 1):

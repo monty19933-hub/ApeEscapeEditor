@@ -6,6 +6,7 @@ import { BinImage } from '../src/disc/image.js';
 import { Hed, readMember } from '../src/game/archive.js';
 import { Footing } from '../src/game/footing.js';
 import { monkeyDress } from '../src/game/monkeyDress.js';
+import { STAGE_TABLE_MEMBER, parseStageTable } from '../src/game/stageTable.js';
 import { type Level, type Vec3, isSkyType, parseLevel } from '../src/formats/level.js';
 import { build } from '../src/build/build.js';
 import { Dice } from '../src/project/dice.js';
@@ -308,5 +309,16 @@ describe.skipIf(!haveSource)('rooms made anew', () => {
     out.close();
     expect(Buffer.compare(Buffer.from(got.subarray(0, want.bytes.length)), Buffer.from(want.bytes))).toBe(0);
     expect(Buffer.compare(Buffer.from(pack.subarray(0, want.pack!.length)), Buffer.from(want.pack!))).toBe(0);
+  }, 60_000);
+
+  it('a level asks for as many monkeys as its rooms hold, also with rooms that never had any', () => {
+    const p = Project.create(path.join(tempDir(), 'Count.aeproj'), 'Count', SOURCE_BIN.replace(/\.bin$/, '.cue'), { path: SOURCE_BIN, size: 432238800, sha1: '466cce4bcd6992f57227abd270323bcdad2fb7fc', known: { title: 'Ape Escape (USA)', serial: 'SCUS-94423', region: 'NTSC-U', size: 432238800, sha1: '466cce4bcd6992f57227abd270323bcdad2fb7fc', supported: true } });
+    const level = [0x18, 0x19, 0x1a, 0x1b, 0x1c]; // nobody lives in 1C
+    p.setEdits(level.flatMap((a) => room(a).edits));
+    const out = new BinImage(build(p, { trustSource: true }).bin), hed = Hed.read(out), areas = world.areas.filter((a) => level.includes(a.id));
+    const live = areas.reduce((n, a) => n + parseLevel(readMember(out, hed, a.levelMember!)).monkeys.spawns.length, 0), table = parseStageTable(readMember(out, hed, STAGE_TABLE_MEMBER));
+    out.close();
+    expect(parseLevel(world.room(0x1c).level.bytes).monkeys.spawns.length).toBe(0);
+    expect(table[areas[0].info & 0xffff].monkeys).toBe(live);
   }, 60_000);
 });

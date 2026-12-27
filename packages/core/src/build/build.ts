@@ -24,7 +24,7 @@ import { parseLevel } from '../formats/level.js';
 import { HINT_TEXT_MEMBER, HintTexts } from '../formats/hintText.js';
 import { LEVEL_BASE, handlerListWord, readHandlers } from '../game/gimmickHandlers.js';
 import { ROBOT_MODEL_ROOMS, readRobotModels } from '../game/robotModels.js';
-import { compileLevel, LevelEdit, monkeyDelta } from '../project/levelEdits.js';
+import { compileLevel, LevelEdit } from '../project/levelEdits.js';
 import { applyTextureOverrides } from '../project/textureEdits.js';
 import { AssetRoom } from '../project/importAssets.js';
 import { parsePack } from '../formats/texturePack.js';
@@ -269,7 +269,8 @@ export function compileProject(project: Project, img: BinImage, hed: Hed, fromOu
       } catch (e) {
         throw new Error(`${roomName(areas, areaId)}: ${(e as Error).message}`);
       }
-      const d = monkeyDelta(level, list);
+      // Counted in the finished room: a level whose rooms hold fewer monkeys than it asks for could never be completed.
+      const d = parseLevel(overrides.get(member)!).monkeys.spawns.length - level.monkeys.spawns.length;
       if (d) stageDelta.set(areas[areaId].info & 0xffff, (stageDelta.get(areas[areaId].info & 0xffff) ?? 0) + d);
     }
     if (texts.sectors.length) overrides.set(HINT_TEXT_MEMBER, texts.appendTo(original(HINT_TEXT_MEMBER)));

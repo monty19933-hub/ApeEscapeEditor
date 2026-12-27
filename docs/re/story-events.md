@@ -20,8 +20,9 @@ word 4 = state, word 5 = event. It is loaded when Spike enters (`0x8005B418`) an
 | 12 | `57` | last fight won; a saved game keeps it (G) |
 | 13 | `55` | switch pulled |
 
-* The gate in `45` (program `0x19F`) opens after events 4 and 5; its ways out need event 8 (Cc). Played that way from
-  the first room to the gate and through it: it opens by itself (G).
+* The gate in `45` (program `0x19F`) opens after events 4 and 5; its ways out need event 8 (Cc). The way to the racing car
+  in `46` is barred until event 4, so the order is `48` … `4C`, `47`, `46`, `4D`, `4E`. Played that way from the first
+  room to the credits without setting any event by hand: everything opens by itself (G, 2026-12-27).
 * The castle's program `0x1A4` (rooms `4E`–`52`, `54`, `55`) asks for event 13 in six places (file offsets `0x5B08`,
   `0x5DE8`, `0x5F84`, `0x6648`, `0x6A88`, `0x6BA0`) and once for event 3 (`0x5FCC`). At `0x5F84` the `li a0, 13` stands
   two instructions before the call, and the delay slot stores the old `$v0` – so a patch there must keep both (Cc).
@@ -59,7 +60,8 @@ So in those three places catching monkeys alone never ends the level, on the ori
 ## Training
 
 Finished trainings: bits of the u32 `0x800DFDCC`; bit of each training room `5C`…`62` at `0x800B38C0` = 1, 2, 3, 6, 4,
-5, 0. Levels that ask for one (in the order of the bits, `0x800B389C`): rooms `02`, `06`, `0F`, `14`, `1E`, `35`.
+5, 0. Levels that ask for one (in the order of the bits, `0x800B389C`): rooms `02`, `06`, `0F`, `14`, `1E`, `35`. The
+seventh, `5F`, comes later: [trainings.md](trainings.md).
 Whoever leaves a training by EXIT before it is finished is led back to it each time, as on the original disc (G).
 
 Programs of rooms, loaded to `0x8013D000`: `13`/`24` → `0x1A9`, `30` → `0x198`, `44` → `0x19E`, `45` → `0x19F`,

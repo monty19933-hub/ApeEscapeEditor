@@ -17,7 +17,7 @@ import { sha1File } from '../../../packages/core/src/game/fingerprint.js';
 import { LEVEL_MEMBER, ROOMS, homemadeDisc } from '../../../packages/core/test/homemade.js';
 
 const dist = path.resolve(import.meta.dirname, '../../../dist');
-const folder = path.join(dist, fs.readdirSync(dist).find((f) => f.startsWith('ApeEscapeEditor-V') && !f.endsWith('.zip'))!);
+const folder = path.join(dist, fs.readdirSync(dist).filter((f) => f.startsWith('ApeEscapeEditor-V') && !f.endsWith('.zip')).sort().at(-1)!);
 const program = process.platform === 'darwin' ? path.join(folder, 'Ape Escape Editor.app/Contents/MacOS/Ape Escape Editor') : path.join(folder, 'Ape Escape Editor.exe');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aee-package-')), home = path.join(tmp, 'Spiele für Jörg');

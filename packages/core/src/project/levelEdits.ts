@@ -1015,15 +1015,6 @@ function rebuildObjects(
   return out;
 }
 
-/** Net change in a room's monkey count from a list of edits. */
-export function monkeyDelta(level: Level, edits: LevelEdit[]): number {
-  const adds = edits.filter((e) => e.type === 'add' && e.kind === 'monkey').length;
-  // New land keeps one place for a monkey.
-  if (edits.some((e) => e.type === 'land')) return 1 - level.monkeys.spawns.length + adds - (edits.some((e) => e.type === 'remove' && e.kind === 'monkey') ? 1 : 0);
-  const removes = new Set(edits.filter((e) => e.type === 'remove' && e.kind === 'monkey').map((e) => (e as RemoveEdit).index));
-  return adds - [...removes].filter((i) => i < level.monkeys.spawns.length).length;
-}
-
 /** Put a name and a description into a profile. */
 function writeMonkeyText(profile: Uint8Array, name?: string, description?: string): void {
   if (name !== undefined) profile.fill(0, 0x5e, 0x6a).set(encodeGameText(name, MONKEY_NAME_MAX), 0x5e);

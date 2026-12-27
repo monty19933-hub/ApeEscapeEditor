@@ -20,6 +20,7 @@ A build runs in two stages: `landLevel` (build.ts) turns room + land into a comp
 | `draw.ts` | the pencil: strokes on the map, and making everything around them fit again |
 | `slits.ts` | finds places that only scenery closes off, and takes the smallest piece away |
 | `scenes.ts` | the camera scenes that a room's program shows |
+| `dress.ts` | places for plants in rooms that keep their land |
 | `race.ts` | Jake's way, the finish and the little map of a race |
 | `generate.ts` | from a wish (seed, kind, style, size, difficulty) to edits; `LandMaker` |
 | `landCode.ts` | the code of a wish, `XXXX-XXXX` |
@@ -64,16 +65,25 @@ A build runs in two stages: `landLevel` (build.ts) turns room + land into a comp
 
 `drawLand(plan, stroke, place)` changes the cells under the pencil and then settles everything around them by the rules above: walls where heights differ, shores, no ground under water, no slope to nowhere, bridges with both ends. Refused, with a reason for the user: cells where Spike arrives or leaves, water and pits in one room, a map without a place left for a monkey, a race Jake can no longer finish. A place one could not get out of again is drawn all the same, with a warning. `redraw` takes along what stands on the land. Checked with thousands of random strokes (`draw.test.ts`, `race.test.ts`), and in the running game: 6 of 6 monkeys of two drawn rooms reached.
 
-## 5. New colours for rooms that keep their land
+## 5. Rooms that keep their land: new colours, a new sky, plants
 
-Bosses follow fixed coordinates in their programs, rides follow rails, and in the Time Station every place has a meaning. New land would break them, so `project/repaint.ts` changes only what one sees:
+Bosses follow fixed coordinates in their programs, rides follow rails, and in the Time Station every place has a meaning. New land would break them (22 rooms: `30`, `44`–`47`, `49`–`4C`, `53`, `56`–`58`, `5A`–`62`). So only what one sees changes. `project/repaint.ts` does the colours:
 
 * **Palettes** in the texture pack get the colours of a style: floor, wall, water and sky each those of their role, light and dark as before. A transparent colour stays transparent.
 * **Left alone**: palettes that characters, objects or pickups use, and those of another room that shares the pack.
 * **Light** (colours at the corners of models) moves to the style's colour, less strongly.
-* The sky is tinted; a foreign one rarely fits into the memory of these rooms.
+* The sky is tinted.
 
-Edit: `{ type: 'look', area, colours: <style> }`. Colours come first, all other edits after them, so things brought from other rooms keep theirs. 13 rooms looked at in the running game: `30`, `44`–`47`, `49`–`4C`, `53`, `56`–`58`. `49` and `4A` are rides that show nothing when one is put right into them, and the test cannot get past the scene of `56`; all three behave the same on the original disc.
+Then `LandMaker.recolour` adds what fits into the room's memory:
+
+* **A new sky** of the style, where the room has a sky at all (`44`, `46`, `57`).
+* **Up to 12 plants** or other small pieces of the style, up to three kinds, 900 units apart. They are never solid, so no way and no program can notice them. `dress.ts` looks for the places: drawn ground that can be reached, does not move and is not under water, next to a wall, and 640 units away from starts, ways out, pickups, objects, monkeys, routes, robots and everything that moves.
+* Nothing is added where there is no memory left (`30`, `47`, `4B`, `53`, `56`), or no such place (`49`, `4A`, `5B`). The Time Station has 1 KB too little for the pictures of some styles.
+* Whoever has placed something in such a room by hand only gets the colours; a sky or ground chosen by hand stays as it is.
+
+The ground of most trainings is an invisible heightfield with drawn pieces on top, and some rooms have no origin for their collision grid: `Footing(level, true)` covers both.
+
+Edit: `{ type: 'look', area, colours: <style> }`. Colours come first, all other edits after them, so things brought from other rooms keep theirs. All 22 rooms were looked at in the running game, most of them played through ([proof](../proofs/random-levels.md)). `49` and `4A` are rides that show nothing when one is put right into them, and the test cannot get past the scene of `56`; all three behave the same on the original disc.
 
 ## 6. How a room was tested on foot
 
