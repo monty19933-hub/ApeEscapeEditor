@@ -47,6 +47,8 @@ jobs:
       - name: Start the packaged editor once
         shell: bash
         run: node apps/editor/tools/try-package.mjs
+      - name: Open a disc in it, change, build and play
+        run: npm run test:package
       - name: Zip
         shell: bash
         run: |
@@ -55,11 +57,12 @@ jobs:
           if [ "$RUNNER_OS" = macOS ]; then ditto -c -k --norsrc --keepParent "$folder" "$folder.zip"; else 7z a -tzip -mx=7 "$folder.zip" "$folder" > /dev/null; fi
           ls -la
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: ${{ matrix.name }}
           path: |
             dist/*.zip
-            dist/start.png
+            dist/*.png
           if-no-files-found: error
 
   release:

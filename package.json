@@ -11,6 +11,7 @@
     "start": "npm -w @aee/editor start",
     "test": "npm -w @aee/core test",
     "test:ui": "npm -w @aee/editor run test:ui",
+    "test:package": "vitest run --root apps/editor",
     "typecheck": "tsc -b packages/core && npm -w @aee/editor run typecheck"
   }
 }
