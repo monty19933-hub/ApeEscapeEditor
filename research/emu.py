@@ -63,7 +63,9 @@ OVERRIDES = {
     "GPU": {"Renderer": "Software", "ResolutionScale": "1", "PGXPEnable": "false"},
     "Display": {"ScreenshotMode": "InternalResolution", "ShowFPS": "false", "VSync": "false",
                 "ShowOSDMessages": "false", "ShowStatusIndicators": "false"},
-    "Audio": {"OutputMuted": "true"},
+    # With AE_SOUND_OUT=<file> the sound goes into that file (soundtap.c); the loudspeaker stays silent either way.
+    "Audio": {"OutputMuted": "false" if os.environ.get("AE_SOUND_OUT") else "true",
+              "OutputVolume": os.environ.get("AE_SOUND_VOLUME", "100")},
     "InputSources": {"SDL": "false"},
     "Debug": {"EnableGDBServer": "true", "GDBServerPort": str(GDB_PORT)},
     "Logging": {"LogToFile": "true", "LogLevel": "Info"},
@@ -392,6 +394,8 @@ def _hidden_env():
     """Environment that shares the console's memory with us (sharemem.c), and keeps the emulator behind the desktop (hidewin.m)."""
     libs = [_library("sharemem.c")]
     env = dict(os.environ, AE_EMU_SHARE=SHARED)
+    if os.environ.get("AE_SOUND_OUT"):
+        libs.append(_library("soundtap.c", "-framework", "AudioToolbox"))
     if os.environ.get("AE_EMU_SHOW") != "1":
         libs.append(_library("hidewin.m", "-fobjc-arc", "-framework", "AppKit"))
         env["QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM"] = "1"

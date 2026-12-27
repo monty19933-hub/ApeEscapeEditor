@@ -59,7 +59,7 @@ Status legend: ✅ done & verified · 🟡 in progress · ⬜ not started. "Veri
 
 ## Resume here (updated 2026-12-26)
 
-State: 158 core tests and 240 UI checks pass, source image untouched. New since 2026-12-24: **random levels** ([land.md](re/land.md)), the first new terrain. New since 2026-12-21: the temper of monkeys has sliders; the Randomizer mixes the game, a level or a room; everything can be dragged with the mouse; scenery, skies, grounds and enemies can be brought from other levels ([import.md](re/import.md), [proofs](proofs/README.md)); monkeys, enemies, objects, pickups and hint robots are drawn as in the game; new and original monkeys can be dressed, armed and renamed; the sounds of enemies from other levels are understood and right.
+State: 159 core tests and 240 UI checks pass, source image untouched. New since 2026-12-24: **random levels** ([land.md](re/land.md)), the first new terrain. New since 2026-12-21: the temper of monkeys has sliders; the Randomizer mixes the game, a level or a room; everything can be dragged with the mouse; scenery, skies, grounds and enemies can be brought from other levels ([import.md](re/import.md), [proofs](proofs/README.md)); monkeys, enemies, objects, pickups and hint robots are drawn as in the game; new and original monkeys can be dressed, armed and renamed; the sounds of enemies from other levels are understood and right.
 
 Next, in order:
 1. **More space in full rooms**: move sections so that foreign models stay within the library's reach (import.md §2); today such rooms need scenery removed first.

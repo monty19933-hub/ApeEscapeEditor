@@ -5,7 +5,7 @@
  */
 import { Dice } from '../project/dice.js';
 import { rolling, scatter } from './mesh.js';
-import { AWAY, CUTS, DIRS, FINE, Kind, LandPlan, SECOND, STEP, corners, cutOf, emptyPlan, standing } from './plan.js';
+import { AWAY, CUTS, DIRS, FINE, Kind, LandPlan, SECOND, STEP, corners, cutOf, emptyPlan, halfSlope, standing } from './plan.js';
 
 export const SHAPES = ['valley', 'terraces', 'lake', 'canyon', 'islands', 'courts', 'crater', 'coast', 'mountain'] as const;
 /** `plain` is empty land to draw on: only by request, never by chance. `track` is for the two races. */
@@ -575,6 +575,7 @@ export function sketchLand(wish: ShapeWish, d: Dice): Site | undefined {
     if (++round > 16 || !wayOut(stuck, reach(plan, start))) return undefined;
     plan = build();
   }
+  if (gutters(plan).length) return undefined;
   const steps = reach(plan, start);
   const lost = steps.reduce((c, v, i) => c + (v < 0 && standing(plan, i % w, Math.floor(i / w)) !== undefined && !(s.lev[i] === CAVE) && s.lev[i] >= 0 ? 1 : 0), 0), found = steps.reduce((c, v) => c + (v >= 0 ? 1 : 0), 0);
   if (gates.some((g, k) => [g.arrive, ...(k < (wish.closed ?? 0) ? [] : [g.end])].some(([x, z]) => steps[id(Math.floor(x), Math.floor(z))] < 0)) || found < w * h * 0.24 || lost > found * 0.12) return undefined;
@@ -644,7 +645,7 @@ export function sketchLand(wish: ShapeWish, d: Dice): Site | undefined {
   // --- heights at the corners ---
   const free: { at: number; i: number; j: number; rim: boolean }[] = [], fixed = new Uint8Array((w + 1) * (h + 1)).fill(1);
   for (let j = 0; j <= h; j++) for (let i = 0; i <= w; i++) {
-    const around = [[-1, -1], [0, -1], [-1, 0], [0, 0]].map(([a, b]) => [i + a, j + b] as Cell).filter(([x, z]) => s.in(x, z));
+    const around = FOUR.map(([a, b]) => [i + a, j + b] as Cell).filter(([x, z]) => s.in(x, z));
     const kinds = around.map(([x, z]) => plan.kind[id(x, z)]);
     const levels = around.filter(([x, z], k) => kinds[k] === Kind.ground || kinds[k] === Kind.cave || kinds[k] === Kind.ramp).map(([x, z]) => (s.get(x, z) === CAVE ? gates.reduce((p, g) => (far(g.end, [x, z]) < far(p.end, [x, z]) ? g : p)).level : s.get(x, z)));
     const wet = around.some(([x, z]) => s.get(x, z) === WET || s.get(x, z) === SEA), land = levels.length > 0;
@@ -667,7 +668,7 @@ export function sketchLand(wish: ShapeWish, d: Dice): Site | undefined {
     const y = (hilly * (0.75 * n(i, j, 5) + 0.35 * n(i, j, 3)) + (rim && !wish.built ? 70 + 50 * scatter(seed + 9, i, j) : 0)) * [0, 0.3, 0.7, 1][room];
     plan.ground[at] = Math.round((plan.ground[at] + y) / FINE) * FINE;
   }
-  function kindsAt(i: number, j: number) { return [[-1, -1], [0, -1], [-1, 0], [0, 0]].filter(([a, b]) => s.in(i + a, j + b)).map(([a, b]) => plan.kind[id(i + a, j + b)]); }
+  function kindsAt(i: number, j: number) { return FOUR.filter(([a, b]) => s.in(i + a, j + b)).map(([a, b]) => plan.kind[id(i + a, j + b)]); }
   // Earth heaped up as a slope: one step lower for each row.
   for (const slope of slopes.filter((q) => q.soft)) {
     const rise = slope.to - slope.from, [dx, dz] = DIRS[slope.dir];
@@ -680,6 +681,15 @@ export function sketchLand(wish: ShapeWish, d: Dice): Site | undefined {
     });
   }
 
+  // Ground too steep to climb must not run down against a wall. Its foot is raised, unless something else needs it there.
+  const movable = (i: number, j: number) => kindsAt(i, j).every((k) => k === Kind.ground || k === Kind.rim || k === Kind.block)
+    && FOUR.every(([a, b]) => !s.in(i + a, j + b) || !(clear[id(i + a, j + b)] || flat[id(i + a, j + b)]));
+  for (let round = 0, bad = gutters(plan); bad.length && round < 4; bad = gutters(plan), round++) for (const { cell: [x, z], low } of bad) for (const [a, b] of low) {
+    if (!movable(x + a, z + b)) continue;
+    const at = corner(x + a, z + b), head = Math.max(plan.ground[corner(x + 1 - a, z + b)], plan.ground[corner(x + a, z + 1 - b)]);
+    plan.ground[at] = Math.max(plan.ground[at], Math.ceil((head - GENTLE) / FINE) * FINE);
+  }
+
   // --- blocks without sharp corners, where nobody needs them ---
   if (wish.shape !== 'courts') s.each((x, z, v) => {
     const i = id(x, z);
@@ -689,7 +699,7 @@ export function sketchLand(wish: ShapeWish, d: Dice): Site | undefined {
     CUTS.forEach(([sx, sz], k) => {
       const sides = DIRS.map(([a, b]) => a * sx + b * sz > 0);
       const between = s.get(x - sx, z - sz);
-      if (sides.every((solidSide, q) => (solidSide ? same[q] : lower[q])) && between < v && between >= 0) plan.look[i] = (plan.look[i] & ~7) | (k + 1);
+      if (sides.every((solidSide, q) => (solidSide ? same[q] : lower[q])) && between < v && between >= 0 && halfSlope(plan, x, z, k + 1) <= STEEP) plan.look[i] = (plan.look[i] & ~7) | (k + 1);
     });
   });
   return plan;
@@ -728,12 +738,48 @@ export function across(plan: LandPlan, x: number, z: number, dir: number): Cell 
   const mine = side(plan, x, z, dir), theirs = side(plan, nx, nz, (dir + 2) & 3);
   return Math.abs(mine - theirs) <= RISE + 8 ? [nx, nz] : undefined;
 }
+/** Which two of a cell's corners (as `corners` gives them) are at each side. */
+const SIDES: readonly [number, number][] = [[2, 3], [0, 2], [0, 1], [1, 3]];
 /** Height of a cell in the middle of one of its sides. */
 export function side(plan: LandPlan, x: number, z: number, dir: number): number {
   const i = z * plan.w + x;
   if (plan.kind[i] === Kind.bridge) return plan.top[i] * STEP;
-  const c = corners(plan, x, z), [a, b] = [[2, 3], [0, 2], [0, 1], [1, 3]][dir];
+  const c = corners(plan, x, z), [a, b] = SIDES[dir];
   return (c[a] + c[b]) / 2;
+}
+
+/** Whoever slides against more than this stays there: he can neither jump nor climb while he slides. */
+const LEDGE = 24;
+/** The four corners of a cell, in the order of `corners`. */
+const ENDS: readonly Cell[] = [[0, 0], [1, 0], [0, 1], [1, 1]];
+
+/**
+ * Where ground one slides down from ends at a wall, or in a corner between walls: down there Spike would be wedged
+ * for ever. `low`: the corners of the cell that would have to be higher.
+ */
+export function gutters(plan: LandPlan): { cell: Cell; low: Cell[] }[] {
+  const { w, h } = plan, out: { cell: Cell; low: Cell[] }[] = [];
+  /** Whether nobody gets from height `y` into a cell that is `high` where they meet. */
+  const shut = (x: number, z: number, y: number, high: () => number) => {
+    const k = x < 0 || z < 0 || x >= w || z >= h ? Kind.rim : plan.kind[z * w + x];
+    return k === Kind.rim || k === Kind.fence || ((k === Kind.block || k === Kind.ramp) && high() > y + LEDGE);
+  };
+  for (let z = 0; z < h; z++) for (let x = 0; x < w; x++) {
+    if (plan.kind[z * w + x] !== Kind.ground) continue;
+    const c = corners(plan, x, z), mid = (c[0] + c[1] + c[2] + c[3]) / 4;
+    // Ground is four triangles around the middle, each with a slope of its own.
+    const steep = SIDES.map(([p, q]) => Math.hypot(c[p] + c[q] - 2 * mid, c[p] - c[q]) > STEEP);
+    SIDES.forEach(([p, q], dir) => {
+      const foot = (c[p] + c[q]) / 2, nx = x + DIRS[dir][0], nz = z + DIRS[dir][1];
+      if (steep[dir] && foot < mid && shut(nx, nz, foot, () => side(plan, nx, nz, (dir + 2) & 3))) out.push({ cell: [x, z], low: [ENDS[p], ENDS[q]] });
+    });
+    ENDS.forEach(([a, b], e) => {
+      if (!SIDES.every((s, dir) => !s.includes(e) || steep[dir]) || c.some((y, k) => k !== e && y <= c[e])) return;
+      const [u, v] = [a * 2 - 1, b * 2 - 1];
+      if ([[u, 0], [0, v], [u, v]].every(([p, q]) => shut(x + p, z + q, c[e], () => corners(plan, x + p, z + q)[(p ? 1 - a : a) + 2 * (q ? 1 - b : b)]))) out.push({ cell: [x, z], low: [[a, b]] });
+    });
+  }
+  return out;
 }
 
 /** A place one gets into by falling or swimming, but not out of. `low`: in the water or below a bridge. */
@@ -745,6 +791,10 @@ export const OUT_OF_WATER = 320;
 const BODY = 200;
 /** Steeper ground than this, from one corner to the next, one slides down (measured: 512 can be climbed, 576 not). */
 export const STEEP = 527;
+/** How far the foot of raised ground may lie below its head. */
+const GENTLE = 448;
+/** The cells around a corner. */
+const FOUR: readonly Cell[] = [[-1, -1], [0, -1], [-1, 0], [0, 0]];
 
 /**
  * Every place where whoever comes from `from` would be stuck. Falling out of the room does not count: that takes one back to the start.

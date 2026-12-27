@@ -15,8 +15,8 @@ import { Project } from '../src/project/project.js';
 import { type LandEdit, isParked, landLevel } from '../src/land/build.js';
 import { LandMaker, type MadeRoom, outlook } from '../src/land/generate.js';
 import { LAND_LEVELS, LAND_SHAPES, LAND_SIZES, LAND_WORLDS, type LandWish, landCode, readLandCode } from '../src/land/landCode.js';
-import { Kind, type LandPlan, cellAt, emptyPlan, middle, packPlan, standing, unpackPlan, STEP } from '../src/land/plan.js';
-import { SHAPES, pitfalls, reach, sketchLand } from '../src/land/shape.js';
+import { CUTS, Kind, type LandPlan, STEP, cellAt, cutOf, emptyPlan, groundMiddle, middle, packPlan, standing, unpackPlan } from '../src/land/plan.js';
+import { SHAPES, STEEP, gutters, pitfalls, reach, sketchLand } from '../src/land/shape.js';
 import { closing } from '../src/land/slits.js';
 import { groundAt } from '../src/land/furnish.js';
 import { mouthOf, sceneCount } from '../src/land/scenes.js';
@@ -79,6 +79,38 @@ describe('the shape of the land', () => {
     expect(pitfalls(p, wall.start)).toHaveLength(9);
     p.top[id(x + 2, z)] = 1024 / STEP;
     expect(pitfalls(p, wall.start)).toEqual([]);
+  }, 60_000);
+
+  it('no slope one slides down ends at a wall, and no cut corner leaves a funnel', () => {
+    let cuts = 0;
+    for (const shape of [...SHAPES, 'track'] as const) for (let seed = 1; seed <= 40; seed++) {
+      const { plan: p } = sketch(shape as (typeof SHAPES)[number], seed, 2, shape === 'track' ? 32 : 20 + 4 * (seed % 3));
+      expect(gutters(p), `${shape} ${seed}`).toEqual([]);
+      for (let z = 0; z < p.h; z++) for (let x = 0; x < p.w; x++) {
+        const i = z * p.w + x, cut = p.kind[i] === Kind.block ? cutOf(p.look[i]) : 0;
+        if (!cut) continue;
+        // The corner inside the block has no say, and may be far lower (seen in room 0x25).
+        const [sx, sz] = CUTS[cut - 1], at = (a: number, b: number) => p.ground[(z + b) * (p.w + 1) + x + a], [a, b] = [sx > 0 ? 0 : 1, sz > 0 ? 0 : 1];
+        expect(groundMiddle(p, x, z)).toBe((at(1 - a, b) + at(a, 1 - b)) / 2);
+        expect(Math.hypot(at(1 - a, b) - at(a, b), at(a, 1 - b) - at(a, b)), `${shape} ${seed}: ${x}, ${z}`).toBeLessThanOrEqual(STEEP);
+        cuts++;
+      }
+    }
+    expect(cuts).toBeGreaterThan(100);
+    // And the check finds what it should: ground that falls 700 towards a wall, but not towards open ground.
+    const p = emptyPlan(6, 6);
+    p.ground.fill(1024);
+    for (let a = 0; a <= 6; a++) for (let b = 0; b <= 2; b++) p.ground[b * 7 + a] = 1724;
+    expect(gutters(p)).toEqual([]);
+    p.kind[3 * 6 + 2] = Kind.block; p.top[3 * 6 + 2] = 1792 / STEP;
+    expect(gutters(p)).toEqual([{ cell: [2, 2], low: [[0, 1], [1, 1]] }]);
+    // Nor into a corner between walls (room 0x27).
+    const q = emptyPlan(6, 6);
+    q.ground.fill(1504);
+    q.ground[3 * 7 + 3] = 2100; q.ground[3 * 7 + 2] = 1000;
+    expect(gutters(q)).toEqual([]);
+    for (const [a, b] of [[1, 2], [1, 3], [2, 3]]) { q.kind[b * 6 + a] = Kind.block; q.top[b * 6 + a] = 1536 / STEP; }
+    expect(gutters(q)).toContainEqual({ cell: [2, 2], low: [[0, 1]] });
   }, 60_000);
 
   it('nobody gets stuck between a decoration and a wall', () => {

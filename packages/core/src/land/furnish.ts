@@ -6,7 +6,7 @@
 import type { Vec3 } from '../formats/level.js';
 import type { Dice } from '../project/dice.js';
 import { rolling } from './mesh.js';
-import { AWAY, BUSY, CELL, Kind, LandPlan, SECOND, STEP, cutOf, middle, standing } from './plan.js';
+import { AWAY, BUSY, CELL, Kind, LandPlan, SECOND, STEP, cutOf, groundMiddle, middle, standing } from './plan.js';
 import { type Prop, PROPS } from './props.js';
 import { type Site, across, reach } from './shape.js';
 import { type Solid, closing } from './slits.js';
@@ -53,7 +53,7 @@ export function groundAt(p: LandPlan, px: number, pz: number, bare = false): num
   const i = z * p.w + x, k = p.kind[i];
   if (!bare && (k === Kind.block || k === Kind.bridge)) return p.top[i] * STEP;
   if (!bare && k !== Kind.ground && k !== Kind.cave && k !== Kind.liquid) return undefined;
-  const c = (a: number, b: number) => p.ground[(z + b) * (p.w + 1) + x + a], mid = (c(0, 0) + c(1, 0) + c(0, 1) + c(1, 1)) / 4;
+  const c = (a: number, b: number) => p.ground[(z + b) * (p.w + 1) + x + a], mid = groundMiddle(p, x, z);
   const u = (fx - x) * 2 - 1, w = (fz - z) * 2 - 1, flat = Math.abs(u) > Math.abs(w), r = Math.max(Math.abs(u), Math.abs(w));
   if (!r) return mid;
   const [a, b] = flat ? [c(u > 0 ? 1 : 0, 0), c(u > 0 ? 1 : 0, 1)] : [c(0, w > 0 ? 1 : 0), c(1, w > 0 ? 1 : 0)], along = ((flat ? w : u) / r + 1) / 2;

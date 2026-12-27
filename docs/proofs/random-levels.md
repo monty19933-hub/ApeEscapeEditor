@@ -11,7 +11,7 @@ The long runs were made on the build before the last. The final one (4,428 edits
 * **20 levels in one go**, from Rumbling Lake (was Fossil Field) to Pearl Canyon (was TV Tower), up to the gate of Specter's Land. No life lost. [Pictures](phase10-random-chain.jpg)
 * Both races against Jake were won: the first on foot, the second with the Super Hoop.
 * Every level choice showed the new names.
-* Helped: 3 of the catches, where a monkey got away twice, were made by putting Spike beside the monkey.
+* Helped: 1 of the 22 catches, where a monkey got away twice, was made by putting Spike beside the monkey.
 * **Skipped in this run:** six trainings (ticked off the way the game does it) and two bosses (Spike walked through the boss's door; then the boss counted as beaten). Both are covered below.
 
 ## Specter's Land, from its gate room to the end
@@ -60,8 +60,18 @@ The finished collision data of five whole games (370 rooms) searched for places 
 * Cameras of scenes that looked at the rock beside a cave.
 * Three mistakes of the test player itself: its swings straight up often did nothing, because it pushed the stick to 1 and the game wants 0; it moved Spike while he was still walking in, and it gave up in the middle of a jump.
 
+## Traps found by the last long run
+
+Playing with **all** the monkeys a level asks for, Spike fell into a narrow slot in room `25` and never got out again. The slot came from a mistake in the land builder. A search of the finished disc (`research/traps.mts`) then found the same funnel 54 times in 22 of the 74 rooms, and three steep slopes that ended at a wall (`0B`, `20`, `27`). In the game no walk and no jump in any of eight directions got him out.
+
+Both are corrected, and tests keep them from coming back. Afterwards the search was run on four whole random games (296 rooms). It named 12 places: the three larger ones were tried in the game and can be left, the others are single points or gaps of 32 units, too narrow for Spike. The corrections changed the land of six rooms (`0B`, `20`, `27`, `33`, `38`, `3E`): every monkey in them was caught again, and the game went on each time. The other rooms only lost their funnels; what is written above about them was tried before.
+
+## Sound
+
+The test emulator plays nothing aloud, but it can write its sound to a file (`research/soundtap.c`). Five rooms (`01`, `06`, `18`, `29`, `3F`) of the original and of the random game were recorded, 14 to 16 seconds each: the same music plays (the waveforms agree by 0.74 to 0.94; with another room's music by about 0.1, once by 0.7) and as loud as before (within 1.3 dB). Nobody has listened to a whole game.
+
 ## Not tested
 
 * The trainings by playing them (see above for why they should be fine).
 * A game from the very first level to the end by a person, with only the gadgets one has at each point.
-* Sound by ear: the test emulator is silent. The sound parts of the disc are the original ones.
+* Sound by ear. Five rooms were compared by recording (see above), and the sound parts of the disc are the original ones.

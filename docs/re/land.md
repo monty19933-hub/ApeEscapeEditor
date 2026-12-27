@@ -45,6 +45,8 @@ A build runs in two stages: `landLevel` (build.ts) turns room + land into a comp
 * **Shared textures** — C. Rooms 0x04/0x63, 0x08/0x64, 0x0F/0x65 and 0x14/0x66 share a texture pack. What the other room shows is left alone.
 * The room may be 332 KB (memory-budget.md). Two whole games: middle 209–284 KB, most 330 KB.
 * **No wagon.** A wagon (mechanism type 37) seizes Spike when he arrives in `48` from anywhere but its first door. Without rails the ride never ends, so new land leaves it out ([bosses.md](bosses.md), Rides).
+* **Slopes one slides down.** Ground steeper than about 527 on 512 gives no foothold: Spike slides (action 162) and can neither walk nor jump. If it ends at a wall, or in a corner between walls, he is wedged for ever. `gutters` in `shape.ts` finds such places; their foot is raised, or the shape is drawn again.
+* **Cut corners.** The middle of a cell beside a cut corner lies on the plane of its open half. It once took the lowest of all four corners, and the one hidden inside the block can be far lower: a funnel, one cell wide. `research/traps.mts` searches a finished disc for both.
 
 ## 3. Rules for a good place (ours)
 

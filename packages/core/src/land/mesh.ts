@@ -3,7 +3,7 @@ import type { Vec3 } from '../formats/level.js';
 import { HOLE, TERRAIN_TPAGE, tileCorners } from '../formats/terrain.js';
 import type { LandLook } from './look.js';
 import { MEETINGS } from './pictures.js';
-import { CELL, CUTS, DIRS, Kind, LandPlan, SECOND, STEP, ceiling, corners, coverOf, cutOf, dirOf } from './plan.js';
+import { CELL, CUTS, DIRS, Kind, LandPlan, SECOND, STEP, ceiling, corners, coverOf, cutOf, dirOf, groundMiddle } from './plan.js';
 
 /** Which of the 16 pictures of the ground page is what. */
 export const PIC = {
@@ -218,8 +218,7 @@ export function buildMesh(plan: LandPlan, look: LandLook, seed: number, drawGrou
     for (let x = 0; x < w; x++) {
       const i = z * w + x, k = plan.kind[i];
       const at = [cornerAt(x, z), cornerAt(x + 1, z), cornerAt(x, z + 1), cornerAt(x + 1, z + 1)];
-      // Next to a cut corner only the low ground shows, not what the block carries behind it.
-      heights[(w + 1) * (h + 1) + i] = k === Kind.block && cutOf(plan.look[i]) ? -Math.min(...at.map((a) => plan.ground[a])) : -Math.round(at.reduce((s, a) => s + plan.ground[a], 0) / 4);
+      heights[(w + 1) * (h + 1) + i] = -Math.round(groundMiddle(plan, x, z));
       // Blocks with a cut corner stand on ground that shows next to them.
       // Ground that is not drawn still carries: where there is nothing it has to be a hole, under bridges too.
       const hole = k === Kind.empty || (k === Kind.bridge && DIRS.some(([dx, dz]) => kindAt(x + dx, z + dz) === Kind.empty));

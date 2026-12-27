@@ -230,13 +230,10 @@ class Player:
                 if tick % 6 == 0 or not way or a not in way or way[-1] != b:
                     way = room.way(a, b)
                     if way is None:
-                        # Hanging on an edge, or in a corner the map takes for closed: jump about, as anybody would.
+                        # Hanging on an edge, or in a corner the map takes for closed.
                         if free == 16:
                             return False
-                        w = free * 3 * math.pi / 4; dx, dz = 600 * math.sin(w), 600 * math.cos(w); free += 1; way = []
-                        for button, n in ((0, 4), (emu.BUTTONS['R1'], 6), (0, 6), (emu.BUTTONS['R1'], 6), (0, 16)):
-                            self.e.set_buttons(button); self.steer.step(dx, dz, frames=n)
-                        G.set_sticks(self.e); self.e.wait_frames(20); continue
+                        self.about(free); free += 1; way = []; continue
                 k = way.index(a) if a in way else 0
                 to = room.mid(way[min(k + 1, len(way) - 1)]); step = abs(to[1] - room.mid(a)[1]) > 60
                 if not step and len(a) == 2:
@@ -263,8 +260,17 @@ class Player:
             if still > 8:
                 self.steer.off *= 0.5
             if still > 40:
-                return False
+                if free >= 16:
+                    return False
+                self.about(free); free += 4; still = 0; way = []
         return False
+
+    def about(self, k):
+        """Jumps about, as anybody would who does not get on: each time another way."""
+        w = k * 3 * math.pi / 4; dx, dz = 600 * math.sin(w), 600 * math.cos(w)
+        for button, n in ((0, 4), (emu.BUTTONS['R1'], 6), (0, 6), (emu.BUTTONS['R1'], 6), (0, 16)):
+            self.e.set_buttons(button); self.steer.step(dx, dz, frames=n)
+        G.set_sticks(self.e); self.e.wait_frames(20)
 
     # -- monkeys --------------------------------------------------------------------------------------------
     def swing(self, i):

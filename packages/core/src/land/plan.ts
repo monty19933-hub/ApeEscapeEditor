@@ -57,6 +57,27 @@ export interface LandPlan {
 export const BUSY = 0x40, AWAY = 0x80, SECOND = 0x80;
 export const cutOf = (look: number) => look & 7;
 export const dirOf = (look: number) => look & 3;
+
+/** Next to a cut corner: heights of the ground at the outer corner of the open half, and at the two ends of the cut. */
+function openHalf(p: LandPlan, x: number, z: number, cut: number): [number, number, number] {
+  const [sx, sz] = CUTS[cut - 1], a = sx > 0 ? 0 : 1, b = sz > 0 ? 0 : 1, at = (i: number, j: number) => p.ground[(z + j) * (p.w + 1) + x + i];
+  return [at(a, b), at(1 - a, b), at(a, 1 - b)];
+}
+/** How far the ground of that half rises on 512. */
+export function halfSlope(p: LandPlan, x: number, z: number, cut: number): number {
+  const [outer, one, other] = openHalf(p, x, z, cut);
+  return Math.hypot(one - outer, other - outer);
+}
+/**
+ * Height of the ground in the middle of a cell. Next to a cut corner it is on the plane of the open half: the corner
+ * inside the block, which can be far lower, has no say in it. (It once had: a funnel, too narrow to get out of.)
+ */
+export function groundMiddle(p: LandPlan, x: number, z: number): number {
+  const i = z * p.w + x, cut = p.kind[i] === Kind.block ? cutOf(p.look[i]) : 0;
+  if (cut) { const [, one, other] = openHalf(p, x, z, cut); return (one + other) / 2; }
+  const a = z * (p.w + 1) + x, b = a + p.w + 1;
+  return (p.ground[a] + p.ground[a + 1] + p.ground[b] + p.ground[b + 1]) / 4;
+}
 export const coverOf = (look: number) => (look >> 4) & 3;
 
 export function emptyPlan(w: number, h: number): LandPlan {

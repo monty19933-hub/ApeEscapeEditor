@@ -11,8 +11,8 @@ import { groundAt } from './furnish.js';
 import { scatter } from './mesh.js';
 import { pathNet } from './paths.js';
 import { type Finish, raceCourse } from './race.js';
-import { AWAY, BUSY, CELL, CUTS, DIRS, FINE, Kind, LandPlan, SECOND, STEP, cellAt, corners, coverOf, cutOf, middle, packPlan, standing } from './plan.js';
-import { reach } from './shape.js';
+import { AWAY, BUSY, CELL, CUTS, DIRS, FINE, Kind, LandPlan, SECOND, STEP, cellAt, corners, coverOf, cutOf, halfSlope, middle, packPlan, standing } from './plan.js';
+import { STEEP as SLIDES, reach } from './shape.js';
 import { themeLook } from './themes.js';
 import { WORLDS } from './worlds.js';
 
@@ -417,7 +417,7 @@ export function drawLand(before: LandPlan, stroke: LandStroke, place: LandPlace)
         const lower = DIRS.map(([a, b]) => kindAt(x + a, z + b) === Kind.ground && high(x + a, z + b)! < t - 64), level = DIRS.map(([a, b]) => (high(x + a, z + b) ?? -1) >= t);
         CUTS.forEach(([sx, sz], k) => {
           const between = high(x - sx, z - sz);
-          if (DIRS.every(([a, b], q) => (a * sx + b * sz > 0 ? level[q] : lower[q])) && between !== undefined && between < t) p.look[i] = (p.look[i] & ~7) | (k + 1);
+          if (DIRS.every(([a, b], q) => (a * sx + b * sz > 0 ? level[q] : lower[q])) && between !== undefined && between < t && halfSlope(p, x, z, k + 1) <= SLIDES) p.look[i] = (p.look[i] & ~7) | (k + 1);
         });
       }
     }
