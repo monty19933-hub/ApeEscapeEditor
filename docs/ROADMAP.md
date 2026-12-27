@@ -43,11 +43,11 @@ Status legend: ✅ done & verified · 🟡 in progress · ⬜ not started. "Veri
 | 7 | Another ground for rooms as they are, not only cleared ones | ✅ verified in-game in 25 rooms |
 | 10 | Randomizer: eight parts, for the game, a level or a room; a code repeats a mix | ✅ verified in-game: all 82 rooms of three mixes load and play, Spike walked to 30 of 31 new places on foot (the last is a ledge he was knocked off), three moved monkeys were caught ([proof](proofs/README.md)). New places under water are checked in the data only. Not played: a mixed game from start to end |
 | 7 | Drag and drop: from the library, things in the level, box handles, Shift for up/down | ✅ a whole level built with the mouse only and played |
-| 10 | **Random levels**: completely new land for one level or the whole game (74 rooms, with Jake's races and nine rooms of Specter's last levels), nine kinds, 21 styles, sizes, difficulty; a code brings them back; everything on the land can be edited | ✅ 20 levels played in one go, all 200 monkeys of 70 rooms caught, both races won, all seven bosses beaten, Specter's Land played from its gate room to the credits, saving and loading ([proof](proofs/random-levels.md), [how it works](re/land.md)). Not played: bosses, rides and trainings |
+| 10 | **Random levels**: completely new land for one level or the whole game (74 rooms, with Jake's races and nine rooms of Specter's last levels), nine kinds, 21 styles, sizes, difficulty; a code brings them back; everything on the land can be edited | ✅ one game played in one go from its first level to the very last fight after all 204 monkeys, with all trainings, races and bosses; saving and loading ([proof](proofs/random-levels.md), [how it works](re/land.md)). By a script with its health topped up, not by a person |
 | 7 | **Drawing land by hand**: twelve tools for hills, walls, water, bridges, pits… on random levels and on empty land; a warning where one could not get out again | ✅ drawn rooms played in-game, 6 of 6 monkeys reached ([land.md §4](re/land.md)) |
-| 7 | **New colours** for rooms that keep their land (bosses, rides, trainings, Time Station) | ✅ 13 rooms looked at in-game ([land.md §5](re/land.md)) |
+| 7 | **New colours** for rooms that keep their land (bosses, rides, trainings, Time Station); in random games also a new sky and plants where they fit | ✅ all 22 rooms looked at in-game, all trainings and bosses played in them ([land.md §5](re/land.md)) |
 | 10 | Names of changed levels on the game's own screens | ✅ level choice, loading and pause screens ([level-titles.md](re/level-titles.md)) |
-| 10 | Program for Mac and Windows, releases on GitHub | ✅ built and started by GitHub on both systems; Windows not yet used by a person |
+| 10 | Program for Mac and Windows, releases on GitHub | ✅ built by GitHub on both systems, and operated there by a script: open a disc, change, undo, build, start again, launch the emulator; Windows not yet used by a person |
 | 7+ | Audio, expansion | ⬜ |
 
 ## Editor app (current)
@@ -57,9 +57,9 @@ Status legend: ✅ done & verified · 🟡 in progress · ⬜ not started. "Veri
 * Inspector with Advanced mode (Tools → Advanced Mode) exposing archive members and load addresses.
 * Build & Play; undo/redo across rooms; autosave with backups; a problem card explains an impossible edit before building.
 
-## Resume here (updated 2026-12-26)
+## Resume here (updated 2026-12-27)
 
-State: 159 core tests and 240 UI checks pass, source image untouched. New since 2026-12-24: **random levels** ([land.md](re/land.md)), the first new terrain. New since 2026-12-21: the temper of monkeys has sliders; the Randomizer mixes the game, a level or a room; everything can be dragged with the mouse; scenery, skies, grounds and enemies can be brought from other levels ([import.md](re/import.md), [proofs](proofs/README.md)); monkeys, enemies, objects, pickups and hint robots are drawn as in the game; new and original monkeys can be dressed, armed and renamed; the sounds of enemies from other levels are understood and right.
+State: 166 core tests and 248 UI checks pass, source image untouched. New since 2026-12-26 (version 1.1): rooms that keep their land also get plants and skies ([land.md §5](re/land.md)); all [trainings](re/trainings.md) and [bosses](re/bosses.md) are understood and were played; the packaged program is operated by a script on Mac and Windows with every push. New since 2026-12-24: **random levels** ([land.md](re/land.md)), the first new terrain. New since 2026-12-21: the temper of monkeys has sliders; the Randomizer mixes the game, a level or a room; everything can be dragged with the mouse; scenery, skies, grounds and enemies can be brought from other levels ([import.md](re/import.md), [proofs](proofs/README.md)); monkeys, enemies, objects, pickups and hint robots are drawn as in the game; new and original monkeys can be dressed, armed and renamed; the sounds of enemies from other levels are understood and right.
 
 Next, in order:
 1. **More space in full rooms**: move sections so that foreign models stay within the library's reach (import.md §2); today such rooms need scenery removed first.

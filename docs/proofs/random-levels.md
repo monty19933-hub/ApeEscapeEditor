@@ -1,36 +1,39 @@
 # Random levels: what was played, and what was not
 
-All on one game: code **CC10-001E** ("the whole game", everything on *Any*), project `projects/RandomGame.aeproj`: 74 rooms with new land, new colours in 22 rooms that keep theirs. The test player (`research/play_game.py`, `walk_ways.py`, `catch_all.py`) moves Spike with stick and buttons only, unless it says otherwise. 2026-12-26.
+All on one game: code **CC10-001E** ("the whole game", everything on *Any*): 74 rooms with new land, 22 rooms that keep theirs. The test player (`research/play_game.py`, `train.py`, `bosses.py`, `specter.py`, `walk_ways.py`, `catch_all.py`) moves Spike with stick and buttons only, unless it says otherwise. 2026-12-26 and 27.
 
-The long runs were made on the build before the last. The final one (4,428 edits) differs in nine rooms, by one to three decorations each, and in where the cameras of the scenes stand. Those nine rooms (`06 08 0D 14 35 38 3A 3D 3E`) were played again on it, and all scenes looked at again. The project's own disc is byte for byte the tested one.
+The first section was played on the disc of version 1.1, where the rooms that keep their land have plants and new skies. The new land on it is the same as in 1.0, on whose builds the later sections were done.
 
-## From level to level in one go
+## The whole game in one go
 
-`play_game.py --chain`, on the land of version 1.0: from the first level through the Time Station to whatever level the game offers next, as somebody would play it, with **all the monkeys each level asks for**.
+**From a new game to the very last fight, without a break or a second start** ([pictures](phase10-whole-game.jpg)), 2026-12-27, about half an hour at up to eight times the speed:
 
-* **20 levels in one go**, from Rumbling Lake (was Fossil Field) to Pearl Canyon (was TV Tower), up to the gate of Specter's Land. Spike got stuck nowhere and lost no life; the script topped up his health. [Pictures](phase10-random-chain.jpg)
-* **124 monkeys caught:** 121 with the net from start to end. The other 3 (in `2B`, `38` and `3B`) got away twice, and the script put Spike beside them.
-* Both races against Jake were won: the first on foot, the second with the Super Hoop.
-* Every level choice showed the new names.
-* **Skipped in this run:** six trainings (ticked off the way the game does it) and two bosses (Spike walked through the boss's door; then the boss counted as beaten). Both are covered below.
+| | |
+|---|---|
+| levels | all 20 in the game's own order, each entered through the Time Station; both races won |
+| trainings | all seven, when the game asked for them; `5F` came after the credits, as on the original disc |
+| Specter's Land | every room from the gate to the robot, all of its fights, the credits, all 24 monkeys |
+| after the credits | back into the 16 levels that still had monkeys, until each one read "100 % complete" |
+| the last arena | opened by itself once all 204 monkeys were caught, and Specter was beaten there; the ending ran and the game asked to be saved |
 
-## Specter's Land, from its gate room to the end
+Of the 204 monkeys, 203 were caught with the net and one in `2C` with help. That one kept running away; it was netted without help when the room was played by itself on the same disc. 600 swings, two lives lost.
 
-Played in one go on 2026-12-26: `45` → `48` → both roller coasters `49` and `4A` → `4B` → `4C` with Natalie → back by wagon to `48` → `45` → the racing car in `46` → `4D` → the gate, which opens by itself → `4E` → `4F` → `55` → `50` → `51` → `52` → `54` → the throne room `53` → Specter's robot in `56` → the game's credits and the Time Station. All nine rooms with new land were crossed on foot, and the game set the story events itself, except for the two named below.
+Two earlier runs that day also got from the first level to the credits in one go. On the first of them the levels could not all be completed, which is how the mistake in the monkey totals was found (below).
 
-What was not done by stick and buttons:
+What the script did that a player cannot:
 
-* In `4B` Spike was put beside the last door (the room has its original layout). After the wagon repair below, the way was taken up again in `4C`, with the two events before it set by hand.
-* `47` was played by itself, not as part of this way, and there Spike was put onto the roof.
-* All gadgets were given to him, and cookies, lives and pellets were filled up. So this shows that everything works and can be beaten, not how hard it is.
-
-## The bosses
-
-All seven were beaten in the running random game: `30`, `44`, `46`, `47`, `53`, `56`, `57`, the last one with ending, credits and "THE END". How each one works: [bosses.md](../re/bosses.md).
+* It topped up health and lives all the time, and exploding and homing pellets in the rooms `56` and `57`. So this shows that everything works and can be beaten, **not how hard it is**.
+* It put gadgets onto the buttons in bosses' rooms by itself instead of through the Select menu. It only used gadgets the game had handed out by then.
+* When a monkey had got away four times in one visit, it put Spike beside it (counted above as "with help").
 
 ## Rooms that keep their land
 
-Bosses, rides, the seven training rooms and the Time Station (20 rooms) only get new colours. Compared with the original disc, their programs, sounds and nine of the ten parts of their levels are the same byte for byte; in the models **every changed byte is the colour of a corner**, nothing else. The six trainings that were not played therefore work as on the original disc. A test watches this (`race.test.ts`).
+Bosses, rides, the gate room, the seven training rooms, the practice and mini-game rooms and the Time Station (22 rooms) keep their land, because their programs work with fixed places. They get new colours, 13 of them also plants, and three (`44`, `46`, `57`) a new sky ([pictures](phase10-kept-rooms.jpg), [how](../re/land.md)).
+
+* The plants are never solid and stand at least 640 units away from everything that matters. A test watches this for several codes (`race.test.ts`), and that in a room that only gets colours every changed byte of the models is the colour of a corner.
+* All 22 were looked at in the running game.
+* **All seven trainings** were played to their last door, each also by itself: 20 to 80 seconds of play. How each one works: [trainings.md](../re/trainings.md).
+* **All seven bosses** were beaten: `30`, `44`, `46`, `47`, `53`, `56`, `57`. How: [bosses.md](../re/bosses.md).
 
 ## Saving and loading
 
@@ -54,6 +57,8 @@ The finished collision data of five whole games (370 rooms) searched for places 
 
 ## Mistakes this found
 
+* **Two levels that could never be completed.** Going back after the credits for *all* monkeys, the level with room `1C` did not end with 11 of 11: the game counted 12. The build gave every room with new land a place for a monkey, also `1C` and `3C`, where nobody ever lived, so the totals of stages `0A` and `15` were one too high, and with them the very last arena stayed closed. Random games built with **1.0** have this mistake; building them again with 1.1 corrects it. The build now counts the monkeys in the finished rooms (`build.ts`), and a test watches it (`land.test.ts`).
+* The same runs also found four mistakes of the test player: it swung the net at the knight, because a change of gadget is lost while Spike walks in; in `5F` it boxed against a wall for something left over in memory from an earlier room; it did not climb up again after a fall; and it counted the levels from the wrong end.
 * **The wagon in `48`.** Whoever comes back from freeing Natalie arrives in `48` sitting in a wagon. New land has no rails, so Spike sat there for ever and the game could not go on. New land now has no wagon; the way was played again on the repaired disc. All 155 ways to arrive in the 74 rooms were tried for the same mistake: this was the only one.
 * Room `2D` stopped for ever when its last monkey was caught: the build had taken out the camera scenes ([land.md §2](../re/land.md)).
 * Decorations that closed the only way out of a hollow (`slits.ts`).
@@ -72,6 +77,7 @@ The test emulator plays nothing aloud, but it can write its sound to a file (`re
 
 ## Not tested
 
-* The trainings by playing them (see above for why they should be fine).
-* A game from the very first level to the end by a person, with only the gadgets one has at each point.
+* A game from the first level to the end **by a person**, and with that how hard a random game is: the script never runs out of health.
+* Other codes from start to end. Other codes were searched for places one cannot get out of, and single rooms of them were played.
 * Sound by ear. Five rooms were compared by recording (see above), and the sound parts of the disc are the original ones.
+* Real consoles. Everything was played in the emulator DuckStation.

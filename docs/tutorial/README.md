@@ -166,7 +166,7 @@ What to know:
 - The code brings back exactly the same levels, for you or for a friend. If you change a level by hand, share the project instead.
 - Every monkey, pickup and way out can be reached on foot, and the ways between rooms lead where they always did.
 - On islands over a pit monkeys attack less, because a shove costs a life there. You can change that with their temper sliders.
-- Jake’s two races get new tracks, and most rooms of Specter’s last levels new land. Bosses, rides, training rooms and the Time Station keep their land, because what happens there is tied to it. They get new colours instead (chapter 17).
+- Jake’s two races get new tracks, and most rooms of Specter’s last levels new land. Bosses, rides, training rooms and the Time Station keep their land, because what happens there is tied to it. They get new colours instead (chapter 17), and where there is room a new sky and a few plants. If you have placed something in such a room yourself, it only gets the colours.
 - The game shows the new names of the levels on its own screens.
 - Codes from an older version are refused with a message. Levels that are already in a project stay as they are.
 - **Take it out** brings the original level back. ⌘Z works too.

@@ -46,7 +46,7 @@ To play what you build you need an emulator such as [DuckStation](https://www.du
 ## Good to know
 
 * Only the **USA version** works. The editor checks your disc image when you open it.
-* Bosses, rides, training rooms and the Time Station keep their land in random games and get new colours instead.
+* Bosses, rides, training rooms and the Time Station keep their land in random games, because what happens there is tied to it. They get new colours, and where there is room a new sky and plants.
 * What was tried in the running game, and what was not, is written down honestly: [proofs](docs/proofs/README.md), [random levels](docs/proofs/random-levels.md), [roadmap](docs/ROADMAP.md).
 
 ## For the curious
