@@ -1,0 +1,83 @@
+# Builds the editor for Mac (Apple Silicon) and Windows. A tag such as v1.0 also puts both
+# packages on a release. No game data is needed: tests that need the disc skip themselves.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            name: osx-arm64
+          - os: windows-latest
+            name: win-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx --no-install install-electron
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm -w @aee/editor run package
+      - name: Give the Windows program its icon and version
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          npm install --no-save --no-package-lock --prefix "$RUNNER_TEMP/rcedit" rcedit@4.0.1
+          version=$(node -p "require('./apps/editor/package.json').version")
+          "$RUNNER_TEMP/rcedit/node_modules/rcedit/bin/rcedit-x64.exe" dist/*/"Ape Escape Editor.exe" \
+            --set-icon apps/editor/build/icon.ico --set-file-version "$version" --set-product-version "$version" \
+            --set-version-string ProductName "Ape Escape Editor" --set-version-string FileDescription "Ape Escape Editor" \
+            --set-version-string CompanyName "" --set-version-string LegalCopyright "" --set-version-string OriginalFilename "Ape Escape Editor.exe"
+      - name: Start the packaged editor once
+        shell: bash
+        run: node apps/editor/tools/try-package.mjs
+      - name: Zip
+        shell: bash
+        run: |
+          cd dist
+          folder=$(ls -d ApeEscapeEditor-V*)
+          if [ "$RUNNER_OS" = macOS ]; then ditto -c -k --norsrc --keepParent "$folder" "$folder.zip"; else 7z a -tzip -mx=7 "$folder.zip" "$folder" > /dev/null; fi
+          ls -la
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            dist/*.zip
+            dist/start.png
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+      - name: Put the packages on the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          notes="docs/releases/$version.md"
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --title "Ape Escape Editor $version" --notes-file "$notes"
+          gh release upload "$GITHUB_REF_NAME" packages/*/*.zip --clobber

@@ -1,0 +1,30 @@
+# The game and everything made from it: never published
+/Ape Escape (USA)/
+/projects/
+*.bin
+*.BIN
+*.cue
+*.iso
+*.img
+*.chd
+*.mcd
+*.sav
+!**/fixtures/*.bin
+
+# Emulator copies and tools of the research folder
+/research/.venv/
+/research/.emu*/
+
+# Built files
+node_modules/
+dist/
+out/
+/build/
+*.tsbuildinfo
+__pycache__/
+
+# Films are attached to the releases
+/docs/tutorial/*.mp4
+
+.DS_Store
+.claude/

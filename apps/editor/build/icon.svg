@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b6cf0"/><stop offset="1" stop-color="#7fd0ff"/></linearGradient>
+<linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7bd650"/><stop offset="1" stop-color="#2f9a3c"/></linearGradient>
+<clipPath id="c"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath></defs>
+<g clip-path="url(#c)"><rect x="100" y="100" width="824" height="824" fill="url(#s)"/>
+<circle cx="780" cy="250" r="66" fill="#fff3b0"/>
+<path d="M100 700 L300 600 L512 706 L724 600 L924 700 L924 924 L100 924Z" fill="url(#g)"/>
+<path d="M300 600 L512 706 L724 600 M512 706 L512 924 M100 700 L512 906 L924 700 M206 650 L512 806 L818 650" stroke="#ffffff" stroke-opacity=".35" stroke-width="8" fill="none"/>
+<g><circle cx="318" cy="470" r="76" fill="#7a4526"/><circle cx="318" cy="470" r="42" fill="#f2c79a"/><circle cx="706" cy="470" r="76" fill="#7a4526"/><circle cx="706" cy="470" r="42" fill="#f2c79a"/>
+<circle cx="512" cy="468" r="206" fill="#7a4526"/><ellipse cx="438" cy="450" rx="92" ry="98" fill="#f2c79a"/><ellipse cx="586" cy="450" rx="92" ry="98" fill="#f2c79a"/><ellipse cx="512" cy="560" rx="140" ry="92" fill="#f2c79a"/>
+<circle cx="446" cy="456" r="27" fill="#2a1a12"/><circle cx="578" cy="456" r="27" fill="#2a1a12"/><circle cx="455" cy="446" r="9" fill="#fff"/><circle cx="587" cy="446" r="9" fill="#fff"/>
+<path d="M432 568 Q512 640 592 568" stroke="#2a1a12" stroke-width="17" fill="none" stroke-linecap="round"/><ellipse cx="495" cy="522" rx="8" ry="6" fill="#2a1a12"/><ellipse cx="529" cy="522" rx="8" ry="6" fill="#2a1a12"/></g>
+<g transform="translate(700 690) rotate(45)"><rect x="-34" y="-170" width="68" height="260" fill="#ffc83d"/><path d="M-34 90 L34 90 L0 160Z" fill="#f7e3bf"/><path d="M-12 136 L12 136 L0 160Z" fill="#333"/><rect x="-34" y="-206" width="68" height="46" rx="14" fill="#ff7a90"/><rect x="-34" y="-170" width="22" height="260" fill="#ffdf85"/></g>
+</g></svg>

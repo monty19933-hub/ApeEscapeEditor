@@ -1,0 +1,24 @@
+APE ESCAPE EDITOR
+
+You need your own copy of Ape Escape for the PlayStation (USA version, SCUS-94423)
+as a .cue and .bin file. The editor never changes it: every build is a new copy.
+No game data comes with this program. It is not made or endorsed by Sony.
+
+ON A MAC
+  1. Drag "Ape Escape Editor" into your Applications folder.
+  2. Open it. macOS stops it the first time, because the app is not signed by a
+     registered Apple developer. Then open System Settings > Privacy & Security,
+     scroll down and click "Open Anyway".
+
+ON WINDOWS
+  1. Keep all files of this folder together and start "Ape Escape Editor.exe".
+  2. If Windows shows "Windows protected your PC", click "More info" and then
+     "Run anyway". It appears because the program is not signed.
+
+THEN
+  Choose your .cue file, pick a level and start editing.
+  To play what you build, install an emulator such as DuckStation. The editor asks
+  for it the first time you press Build & Play.
+
+Help, guide and newer versions:
+  https://github.com/monty19933-hub/ApeEscapeEditor

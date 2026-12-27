@@ -1,0 +1,73 @@
+# Roadmap & honest status
+
+Status legend: ✅ done & verified · 🟡 in progress · ⬜ not started. "Verified" means tested against the real disc; gameplay features additionally require an emulator check.
+
+| Phase | Item | Status |
+|---|---|---|
+| 1 | Fingerprint image (Redump SHA-1), mark source read-only | ✅ |
+| 1 | ISO9660 map, executable header, SYSTEM.CNF | ✅ |
+| 1 | KKIIDDZZ HED/DAT/BNS archive model | ✅ |
+| 1 | Area (room) load table: level / texture / code / sound members per room | ✅ |
+| 1 | Public RE research (francesco.cc aemt notes, ApeEscapeRecomp) | ✅ |
+| 1 | Friendly level names for stage codes | ✅ matched via per-stage monkey counts (races/Specter Land inferred) |
+| 2 | Level data format: geometry, starts, exits, items, objects, monkeys | ✅ decoded (docs/re/level-format.md); curved walls and most gimmicks open |
+| 2 | Texture packs (RLE1/RLE2 TIM chains) decode + re-encode | ✅ (docs/re/textures.md) |
+| 2 | 3D viewport with real textured levels + markers | ✅ |
+| 3 | Build pipeline: CoW copy, in-place/appended members, HED rewrite, EDC/ECC, verification, transactional publish | ✅ (unit-tested) |
+| 3 | Emulator harness (DuckStation GDB, boot-to-area, warp, pad input, screenshots) | ✅ (docs/re/emulator-testing.md) |
+| 3 | First visible modification proven in emulator | ✅ texture replacement (docs/proofs) |
+| 4 | Move pickups in the editor → build → in-game | ✅ verified (docs/proofs/phase4-item-move.png) |
+| 4 | Move objects and player starts → in-game | ✅ verified (docs/proofs) |
+| 4 | Move scenery pieces (visual only; collision separate) | ✅ verified (docs/proofs) |
+| 4 | Move monkey spawn nodes | ✅ verified (memory check, docs/proofs) |
+| 4 | Move exits | ✅ verified (memory check, docs/proofs) |
+| 4 | Collision overlay (View → Collision), colour-coded by surface kind | ✅ (port matches research decoder exactly) |
+| 8 | Add scenery copies; solid platforms (copies bring their own collision volume) | ✅ verified in-game (Spike stands on a new stump; passes through a non-solid copy) |
+| 8 | Delete original scenery (parked outside the map; its own collision switched off) | ✅ verified in-game (pieces with their own collision came back until 2026-12-21, now fixed); grid collision of the piece stays |
+| 8 | Invisible collision boxes (solid / damage / slippery / pit), move/switch off original volumes; live collision preview with edits applied | ✅ all four kinds and switch-off verified in-game |
+| 9 | Create Fresh Level (one undoable step): clear content, flatten ground, clear walls, keep one monkey | ✅ verified in-game in five different rooms: visible ground, no leftovers, monkey catchable, stage clears, exits work. Rooms without a heightfield get an invisible floor |
+| 8 | Rotate scenery copies, solid ones included | ✅ verified in-game; pieces with curved walls are refused |
+| 5 | Hint robots: add, move, turn, delete; edit their text (pages, speaker, button pictures, preview in the game's font); talking, secret tip and cookie robots | ✅ verified in-game, also in rooms that never had robots |
+| 4 | Scenery moves carry their own collision volume (when they have one) | ✅ verified (memory check, docs/proofs) |
+| 5 | Add / delete / duplicate pickups (all five types identified) | ✅ verified in-game, incl. a level grown past its original disc space, and rooms that never had pickups |
+| 5 | Memory budget for growing levels | ✅ docs/re/memory-budget.md (safe limit 166 sectors per level) |
+| 5 | Add / delete monkeys in the editor (snap to path point, name/description, stage total kept in step) | ✅ added monkey spawns, roams and is catchable; deleted monkeys are gone and the stage total follows (in-game) |
+| 5 | Add copies of / remove objects of types already in the room (max 16 active) | ✅ verified in-game for all 101 active types; copies and moved originals bring their route along; an extra lever rock is refused |
+| 6 | Required captures per stage (stage table) | ✅ verified in-game (stage clears after the edited number of catches) |
+| 15 | Texture browser: thumbnails, export PNG, replace PNG (palette regenerated), revert; replacements rebuilt into the pack with all other textures verbatim | ✅ editor-made replacement verified in-game (docs/proofs) |
+| 7 | Scenery, sky and ground from other levels, with their textures | ✅ verified in-game in 83 rooms; moving water stands still on foreign pieces; rooms close to full need scenery removed first |
+| 7 | Enemies and objects from other levels | ✅ verified in-game where the game has their program loaded; others are not offered (docs/re/import.md §5). They ask for the right sounds (§8; numbers and banks checked, not listened to) |
+| 7 | Enemies, objects, monkeys, pickups and hint robots as the game draws them: in the level, on the library cards and while placing | ✅ poses, sizes and directions compared with the running game (docs/re/objects.md §1.1 and §2.5, level-format.md §6.2 and §7.3). Pickups do not turn |
+| 5 | Choose clothes (seven colours, with face and temper), weapons (gun, missiles, ray gun), name and line of new **and original** monkeys; Restore for originals | ✅ verified in-game, for originals in all 76 rooms with monkeys (docs/re/level-format.md §6.3). The runners in the stadium keep their look |
+| 5 | Temper of new and original monkeys as three sliders (speed, attack, alertness); the radar's card follows | ✅ measured and proven in-game (docs/re/level-format.md §6.3) |
+| 7 | Another ground for rooms as they are, not only cleared ones | ✅ verified in-game in 25 rooms |
+| 10 | Randomizer: eight parts, for the game, a level or a room; a code repeats a mix | ✅ verified in-game: all 82 rooms of three mixes load and play, Spike walked to 30 of 31 new places on foot (the last is a ledge he was knocked off), three moved monkeys were caught ([proof](proofs/README.md)). New places under water are checked in the data only. Not played: a mixed game from start to end |
+| 7 | Drag and drop: from the library, things in the level, box handles, Shift for up/down | ✅ a whole level built with the mouse only and played |
+| 10 | **Random levels**: completely new land for one level or the whole game (74 rooms, with Jake's races and nine rooms of Specter's last levels), nine kinds, 21 styles, sizes, difficulty; a code brings them back; everything on the land can be edited | ✅ 20 levels played in one go, all 200 monkeys of 70 rooms caught, both races won, all seven bosses beaten, Specter's Land played from its gate room to the credits, saving and loading ([proof](proofs/random-levels.md), [how it works](re/land.md)). Not played: bosses, rides and trainings |
+| 7 | **Drawing land by hand**: twelve tools for hills, walls, water, bridges, pits… on random levels and on empty land; a warning where one could not get out again | ✅ drawn rooms played in-game, 6 of 6 monkeys reached ([land.md §4](re/land.md)) |
+| 7 | **New colours** for rooms that keep their land (bosses, rides, trainings, Time Station) | ✅ 13 rooms looked at in-game ([land.md §5](re/land.md)) |
+| 10 | Names of changed levels on the game's own screens | ✅ level choice, loading and pause screens ([level-titles.md](re/level-titles.md)) |
+| 10 | Program for Mac and Windows, releases on GitHub | ✅ built and started by GitHub on both systems; Windows not yet used by a person |
+| 7+ | Audio, expansion | ⬜ |
+
+## Editor app (current)
+* Welcome screen → open .cue → fingerprint verification → level browser grouped by stage with per-room level-data capacity meters.
+* Viewport: real textured level geometry (models + terrain heightfield, PS1-style unlit texel×colour), sky toggle, grid, orbit/pan/zoom, WASD/QE fly, F to focus, axis gizmo.
+* Monkeys, enemies, objects, pickups and hint robots stand in the level as their real models; player starts and exits are clickable markers. Records that only hold model parts are hidden outside Advanced mode; the inspector shows friendly fields, exact positions and Rotate / Duplicate / Delete. Raw fields only in Advanced mode.
+* Inspector with Advanced mode (Tools → Advanced Mode) exposing archive members and load addresses.
+* Build & Play; undo/redo across rooms; autosave with backups; a problem card explains an impossible edit before building.
+
+## Resume here (updated 2026-12-26)
+
+State: 158 core tests and 240 UI checks pass, source image untouched. New since 2026-12-24: **random levels** ([land.md](re/land.md)), the first new terrain. New since 2026-12-21: the temper of monkeys has sliders; the Randomizer mixes the game, a level or a room; everything can be dragged with the mouse; scenery, skies, grounds and enemies can be brought from other levels ([import.md](re/import.md), [proofs](proofs/README.md)); monkeys, enemies, objects, pickups and hint robots are drawn as in the game; new and original monkeys can be dressed, armed and renamed; the sounds of enemies from other levels are understood and right.
+
+Next, in order:
+1. **More space in full rooms**: move sections so that foreign models stay within the library's reach (import.md §2); today such rooms need scenery removed first.
+2. **Curved walls** (shapes 0x46–0x49, 0x52–0x54): decode, so that every piece can be turned.
+3. Player starts and exits as something better than markers (a start marker can hide a monkey standing in the same place, as in Fossil Field). Half-transparent scenery (icicles, water) is still drawn solid; objects already do it right.
+4. Record the tutorial film and pictures again, with dragging and the real models.
+
+Later:
+- **Randomizer, further**: shuffling which level a gate leads to. When the rolling of a mix or of random levels changes, `VERSION` in `mixCode.ts` or `landCode.ts` has to go up, so that old codes are refused instead of giving something else (tests watch this).
+
+Housekeeping: `projects/*.aeproj` are proof projects (APFS clones; safe to delete when not needed).

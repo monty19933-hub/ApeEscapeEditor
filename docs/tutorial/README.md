@@ -1,0 +1,211 @@
+# Make your own level: Monkey Mesa
+
+This guide builds a small, complete level from nothing: stone steps up to a rock, palm trees, three monkeys, a trail of Energy Chips, and hint robots that say your own words. You can watch it being built and played in the film `monkey-mesa.mp4` on the [release page](https://github.com/monty19933-hub/ApeEscapeEditor/releases/tag/v1.0).
+
+The film and pictures were made before the editor drew monkeys, enemies, objects, pickups and hint robots as their real models: where they show a coloured diamond, you now see the thing itself.
+
+![The finished level in the game](images/game-start.jpg)
+
+**Good to know first**
+
+- Your original game is never changed. Everything goes into a project, and **Build** makes a separate, playable copy.
+- ⌘Z undoes any step (on Windows: Ctrl+Z, and Ctrl wherever this guide says ⌘). The project saves itself.
+- **Everything can be dragged with the mouse.** Drag a card from the library into the level and drop it where you want it. To move something, drag it in the level; hold **Shift** while dragging to raise or lower it. Scenery and boxes have to be selected with a click first, so that you do not move them by accident. **Esc** puts back what you are dragging. The exact numbers on the right are there if you want them, but you never need them.
+- The film was recorded before dragging existed, so it shows clicking and typed numbers. Both ways still work.
+- A level takes the place of a room of the game. Monkey Mesa replaces **Fossil Field**, the first level, so you reach it quickly. The level keeps its old name in the game's menus.
+
+## 1. Open a room
+
+Open your game (**File → Open Game Image…**), then click **Fossil Field** in the list on the left. Look around: drag to turn, right-drag to move sideways, scroll to zoom, W A S D to fly.
+
+![Fossil Field as it is in the original](images/01-open-level.jpg)
+
+## 2. Clear it
+
+Click **Create fresh level…** on the right and confirm. The room is now a flat meadow with the original sky, the player start and one monkey.
+
+![The empty meadow](images/02-fresh-level.jpg)
+
+## 3. Build steps
+
+1. Choose **Grid 1024** at the top, so that pieces line up.
+2. Open **Platforms & Scenery** below. Pieces under **Solid** can be stood on; pieces under **Scenery** are for looks until you make them solid.
+3. Drag the stone block (**Piece 40**) into the level. Dropped on a block, the next one stands on top of it. To place several, click the card instead, then click in the level with **Shift** held.
+4. Make three stacks in a row: one, two and three blocks high. Start with the farthest, so that nothing is in your way.
+
+A normal jump (R1) is enough for one block. Pressing R1 again in the air reaches higher, which the last step up to the rock needs.
+
+![Three stacks of blocks](images/03-steps.jpg)
+
+## 4. Add a rock
+
+Place **Piece 37**, press **Rotate** (or R) until its open corner fits around the highest step, and drag it to the right spot (or type an exact position on the right).
+
+![The rock behind the steps](images/04-rock.jpg)
+
+## 5. Make it firm
+
+The rock is only scenery so far: Spike would walk through it. There are two ways to change that.
+
+- **Quick:** tick **Solid (Spike can stand on it)**. The piece gets one box around it. This is right for plain shapes, such as the palm trunks and the cliff below.
+- **Exact:** for a shape with a corner cut out, like this rock, use **Collision Boxes**. Drag in two **Solid boxes** and pull the handles on their sides and top until they cover the two arms of the rock.
+
+Boxes are orange in the editor and invisible in the game.
+
+![Two solid boxes in the rock](images/05-boxes.jpg)
+
+## 6. Close the edges
+
+Put a long, thin solid box along each side of the meadow and pull it to length with its handles. These are the numbers used here, if you prefer to type them:
+
+| Side | X | Z | Width | Tall | Depth |
+|---|---|---|---|---|---|
+| back | 0 | 4480 | 9216 | 2048 | 256 |
+| front | 0 | −4480 | 9216 | 2048 | 256 |
+| right | 4480 | 0 | 256 | 2048 | 9216 |
+| left | −4480 | 0 | 256 | 2048 | 9216 |
+
+If the boxes get in your way, hide them with **View → Added collision boxes**.
+
+![Walls on all four sides](images/06-walls.jpg)
+
+## 7. Make it pretty
+
+A palm tree has two parts: the trunk (**Piece 13**, ticked as solid) and the leaves (**Piece 48**). Place the leaves next to the trunk, then drag them over it and lift them with **Shift** (or type the trunk's X and Z and the Height 2816). Add a few plants (**Piece 24**) and a landmark, here the cliff **Piece 6**.
+
+![The first palm tree](images/07-tree.jpg)
+
+## 8. Add monkeys
+
+Open **Monkeys & Pickups** and drag a **Monkey** into the level. A monkey starts at the nearest point of the room's monkey paths. Give it a name and a line about it, and choose its clothes and weapons: face and temper go with the clothes. Three sliders change the temper: how fast it runs, how often it attacks and how quickly it notices Spike. The game's own monkeys can be renamed, dressed, armed and tempered in the same way; **Restore** brings the original back. In the game, the monkey radar shows the name and the line. **Monkeys to catch** sets how many are needed to clear the level: here all 3.
+
+![Mossy, a new monkey](images/08-monkey.jpg)
+
+## 9. Let a robot talk
+
+1. Drag **Hint** to a place near the player start.
+2. Turn the robot with **Direction**: 180° looks towards the start. The arrow shows where it looks.
+3. Write what it says. The picture above the text shows the page exactly as the game will.
+4. **+ Page** adds a page. **Natalie** or **The Professor** can speak, and **Picture…** puts a button such as R1 into the text.
+
+![A hint robot with two pages](images/09-hint-robot.jpg)
+
+![The same page in the game](images/game-hint.jpg)
+
+## 10. A secret tip and a cookie robot
+
+A **Secret tip** robot talks only when Spike touches or hits it, which suits the top of the rock. A **Cookie** robot throws out cookies when it is hit. A room can have four robots in all.
+
+![The secret tip on the rock](images/10-secret-tip.jpg)
+
+## 11. Show the way with pickups
+
+Place **Energy Chips** from the start to the steps and one on each step, and an **Extra Life** on top as a reward.
+
+![A trail of chips](images/11-pickups.jpg)
+
+## 12. Add enemies
+
+**Objects** lists what the room can use, first its own things, then those from **other levels**. Two **Orange walkers** are enough here. That is the whole level:
+
+![The finished level in the editor](images/12-finished.jpg)
+
+## 13. Use things from other levels
+
+A cleared room does not have to look like the level it was. This one was put together with the mouse alone, from six other levels:
+
+![A level made of things from six other levels, in the editor](images/13-other-levels.jpg)
+
+1. **Sky & Ground:** choose a level under **From**, then click its sky and one of its grounds.
+2. **Platforms & Scenery:** choose a level under **From** and drag its pieces in. Pieces under **Solid** bring their collision along.
+3. **Objects:** enemies under **Other levels** can live in this room.
+
+![The same level in the game](images/game-other-levels.jpg)
+
+What to know:
+
+- **Not every enemy can move everywhere.** Many need a program that the game only loads in their own levels. The list only offers those that work in the room you are in.
+- **There is a limit.** The panel on the right shows how much space the level and its textures use. If something does not fit, the editor says so before building.
+- Water and lava stand still on a piece from another level.
+- Very full original rooms need some of their own scenery removed first. Cleared rooms have plenty of space.
+
+## 14. Or roll the dice
+
+**🎲 Randomizer** at the top mixes levels for you: where monkeys start, their colours, names, weapons and temper, pickups, enemies, skies and grounds.
+
+![The randomizer](images/14-randomizer.jpg)
+
+1. Tick what should be mixed, and choose the whole game, this level or this room.
+2. Press **Mix!**, then **Build & Play**.
+3. The eight letters and digits are the **code** of the mix. Give them to a friend: the same code, typed in, always makes the same mix.
+
+What to know:
+
+- Rooms you have changed by hand stay as they are. After mixing, everything can still be changed by hand.
+- A monkey only moves to places that Spike can walk to from its old place. Monkeys on trees, lifts or animals keep their place, and no monkey moves from land into water.
+- No pickup is lost, and each Specter Coin stays in its room.
+- Jake's races, the Time Station and the training rooms are not mixed; bosses and story scenes stay as they are.
+- **Take the mix out** removes the mix and keeps your own changes. ⌘Z works too.
+
+## 15. Or let whole levels grow
+
+**🗺️ Random Levels** at the top makes completely new levels: new hills, rocks, water and ways, with trees, monkeys, enemies and pickups on them.
+
+![A whole game of new levels](images/15-random-levels.jpg)
+
+1. **This level** makes the open level anew, **The whole game** all levels you tick.
+2. Choose the kind of level (valley, islands, canyon, mountain…), whose style it has, the size and the difficulty. Or leave everything at **Any**.
+3. Press **Make it!** Each new room appears with a small map: yellow is where Spike starts, orange are monkeys, blue are the ways to other rooms.
+4. Don't like one? **Another way** makes only that room again. **Show** opens it in the editor.
+
+![The same new level in the editor and in the game](images/15-new-level.jpg)
+
+What to know:
+
+- Everything on the land can be moved, changed, deleted and added to, as in any level. Hills, walls and water are drawn with the pencil (next chapter).
+- The code brings back exactly the same levels, for you or for a friend. If you change a level by hand, share the project instead.
+- Every monkey, pickup and way out can be reached on foot, and the ways between rooms lead where they always did.
+- On islands over a pit monkeys attack less, because a shove costs a life there. You can change that with their temper sliders.
+- Jake’s two races get new tracks, and most rooms of Specter’s last levels new land. Bosses, rides, training rooms and the Time Station keep their land, because what happens there is tied to it. They get new colours instead (chapter 17).
+- The game shows the new names of the levels on its own screens.
+- Codes from an older version are refused with a message. Levels that are already in a project stay as they are.
+- **Take it out** brings the original level back. ⌘Z works too.
+
+## 16. Draw the land yourself
+
+On a random level, press **Land** at the top (or **3**), or **✏️ Draw land** on the right. To begin with nothing at all, choose the kind **Empty land, to draw on** in chapter 15.
+
+![Drawing hills and water](images/16-draw-land.jpg)
+
+1. Pick a tool: **Raise**, **Lower**, **Level**, **Hill**, **Dip**, **Smooth**, **Slope**, **Bridge**, **Water**, **Pit**, **Rock** or **Path**.
+2. Set the **Width**, and drag on the land.
+3. **⌘Z** takes back a stroke.
+
+What to know:
+
+- Walls, shores and edges around your stroke are made for you. Monkeys, trees and pickups go up and down with the ground.
+- One step is as high as Spike can jump. Two steps at once are a wall.
+- An orange line shows a place that Spike could fall into and not get out of again. It is only a warning; a low bank, a slope or a step helps.
+- A room can have water or pits, not both. Where Spike arrives and leaves, nothing can be drawn.
+- On a race track the editor makes sure that Jake can still reach the finish.
+- The land of the original rooms is made of finished pieces and cannot be drawn on.
+
+## 17. New colours for any room
+
+Under **Sky & Ground**, **Colours** gives the room you are in the colours of another style, without changing its land. This works for bosses, rides and the Time Station too.
+
+![The Time Station, before and after](images/17-colours.jpg)
+
+## 18. Build and play
+
+Click **Build & Play** to try the level in your emulator, or **Build** to only make the game file. If something cannot work, the editor tells you before building.
+
+![Climbing the steps](images/game-steps.jpg)
+
+---
+
+**What was tested in the game:** the steps can be climbed with normal jumps, the rock holds, the four walls hold, all pickups on the way count, the robots say their texts, and after the third monkey the level is cleared and the game goes back to the Time Station.
+
+**What was not tested:** leaving a room with new robots and coming back to it, and saving the game after clearing the level.
+
+**How this recording was made:** `apps/editor/tools/record-tutorial.cjs` works the real editor with mouse and keyboard; repeated steps run faster in the film. `research/film.py` films the built level in the emulator, in two parts (`climb` and `catch`). It uses a test player: Spike is placed next to the monkeys and the cookie robot, while the walking, jumps, swings and catches are the game's own. To record again, run `npm -w @aee/editor run build`, then `npm -w @aee/editor run record:tutorial`; that builds the level again as well. A project you have changed yourself is not overwritten.
