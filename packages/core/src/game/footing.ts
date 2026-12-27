@@ -96,6 +96,12 @@ export class Footing {
     return tops.filter((f) => !solids.some((s) => s.top > f && s.bottom < f + BODY) && !harm.some((v) => f >= -v.pos[1] - 1 && f < -v.pos[1] + v.p[1]));
   }
 
+  /** Heights he can stand (or float) at, counted upwards. */
+  stands(x: number, z: number): number[] { return [...new Set(this.floors(x, z))]; }
+
+  /** Whether something he cannot step onto rises here above a height. */
+  wall(x: number, z: number, h: number): boolean { return blocked(this.solids(x, z), h); }
+
   private solids(x: number, z: number): Solid[] {
     const c = this.level.collision, out: Solid[] = [];
     const cx = Math.floor((x - c.origin[0]) / 512), cz = Math.floor((z - c.origin[1]) / 512);

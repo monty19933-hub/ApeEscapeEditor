@@ -435,7 +435,7 @@ export function changeCount(edits: Edits): number {
   return new Set(all.map((e) => {
     if (e.type === 'stage') return keyOf(e);
     if (e.type === 'land' || (e.made && landIn(edits, e.area))) return landKey(e.area);
-    if (e.type === 'look') return keyOf(e);
+    if (e.type === 'look' || (e.made && edits[lookKey(e.area)])) return lookKey(e.area);
     if (fresh.has(e.area) && (e.type !== 'add' || e.id.startsWith('fresh-floor-'))) return `fresh:${e.area}`;
     return e.type === 'add' || e.type === 'terrain' ? keyOf(e) : `${e.area}:${e.kind}:${e.index}`; // moved then deleted = one
   })).size;
@@ -855,9 +855,14 @@ export const useEditor = create<EditorState>((set, get) => {
         // Another project may have been opened in the meantime.
         if (get().project !== project) return null;
         if (!result.rooms.length && !result.recoloured.length) return result;
-        // What was changed by hand in rooms that only get new colours stays; so do colours chosen by hand.
-        const colours = result.recoloured.flatMap((r) => r.edits).filter((e) => { const own = get().edits[keyOf(e)]; return !own || own.made || own.mix; });
-        const old = editsOf(get().edits, result.rooms.map((r) => r.area));
+        const kept = result.recoloured.map((r) => ({ ...r, was: editsOf(get().edits, [r.area]) }));
+        const colours = kept.flatMap(({ area, edits, was }) => {
+          // What was changed by hand in rooms that keep their land stays, and has their free space; so do colours chosen by hand.
+          const look = get().edits[lookKey(area)];
+          if (look && !look.made && !look.mix) return [];
+          return was.some(([k, e]) => !e.made && k !== lookKey(area)) ? edits.filter((e) => e.type === 'look').map(({ sky: _, ...e }: LookEdit) => e as LevelEdit) : edits;
+        });
+        const old = [...editsOf(get().edits, result.rooms.map((r) => r.area)), ...kept.flatMap((k) => k.was.filter(([, e]) => e.made))];
         const made = [...result.rooms.flatMap((r) => r.edits), ...colours].map((e) => (e.type === 'land' && name ? { ...e, name } : e));
         const after = new Map<string, LevelEdit | undefined>([...old.map(([k]) => [k, undefined] as const), ...made.map((e) => [keyOf(e), e] as const)]);
         const before = new Map([...after.keys()].map((k) => [k, get().edits[k]]));
@@ -885,7 +890,7 @@ export const useEditor = create<EditorState>((set, get) => {
     takeLandOut(areas) {
       const { edits, areaId: here } = get(), lands = areas.filter((a) => landIn(edits, a)), painted = areas.filter((a) => !landIn(edits, a) && edits[lookKey(a)]?.made), rooms = [...lands, ...painted];
       if (!rooms.length) return;
-      const mine = [...editsOf(edits, lands), ...painted.map((a) => [lookKey(a), edits[lookKey(a)]] as [string, LevelEdit])];
+      const mine = [...editsOf(edits, lands), ...editsOf(edits, painted).filter(([, e]) => e.made)];
       get().run({
         label: 'Take the new land out', ...(rooms.length === 1 || (here !== null && rooms.includes(here)) ? { area: here !== null && rooms.includes(here) ? here : rooms[0] } : {}),
         apply: () => { writeAll(mine.map(([k]) => [k, undefined])); set({ selection: null }); },

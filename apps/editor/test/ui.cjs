@@ -915,6 +915,44 @@ const PARTS = {
   check('they can be taken out again', far(await settled(hot), old) < 1 && !(await js(`return S().edits['look:88']`)), await js(`return S().edits['look:88']??null`));
   await press('Close');
 
+  console.log('Sky and plants for a boss');
+  await room(0x44);
+  const mine = (what) => js(`return Object.values(S().edits).filter(e=>e.area===68&&(${what}))`), make = async (world) => {
+    await press('Random Levels', '.build-group');
+    await until('the window', `document.querySelector('.dialog .primary')`);
+    await sleep(400);
+    await choose('In the style of', world);
+    await press('Make it!');
+    await until('the new look', `!document.querySelector('.dialog .progress') && document.querySelector('.mix-done')`, 30000);
+    await press('Close');
+    await sleep(1200);
+  };
+  await make('beach');
+  const plants = await mine(`e.type==='add'`), first = await mine(`e.type==='look'`);
+  check('it gets the sky of the style and some plants', plants.length > 3 && first.length === 1 && first[0].sky !== undefined, { plants: plants.length, first });
+  check('all of it is part of the random level, and not solid', [...plants, ...first].every((e) => e.made && !e.collision));
+  check('each of the six rooms of the level counts as one change', /· 6 changes$/.test(await text('.project-name')), await text('.project-name'));
+  check('it can be built', !(await text('.problem')), await text('.problem'));
+  await shot('colours-ship');
+  await make('snow');
+  const next = await mine(`e.type==='add'`);
+  check('another style takes the old plants away', next.length > 3 && !next.some((e) => plants.some((q) => q.from === e.from && q.template === e.template)), { next: next.length });
+  await js(`S().undo()`);
+  check('Undo brings the old ones back', JSON.stringify((await mine(`e.type==='add'`)).map((e) => e.id + e.from).sort()) === JSON.stringify(plants.map((e) => e.id + e.from).sort()));
+  await js(`S().addScenery(0,[0,-4096,-5000],0,false)`);
+  await sleep(300);
+  await make('snow');
+  const own = await mine(`e.type==='add'`), look = await mine(`e.type==='look'`);
+  check('what was placed by hand stays and keeps the space', own.length === 1 && !own[0].made && look[0].colours === 'snow' && look[0].sky === undefined, { own, look });
+  await press('Random Levels', '.build-group');
+  await until('the window', `document.querySelector('.dialog .primary')`);
+  await sleep(300);
+  await press('Take it out');
+  await press('Close');
+  check('taking it out leaves what was placed by hand', (await mine('true')).length === 1);
+  await js(`S().undo();S().undo();S().undo();S().undo();S().undo()`);
+  await sleep(300);
+
   console.log('A new race');
   await room(0x13);
   await press('Random Levels', '.build-group');

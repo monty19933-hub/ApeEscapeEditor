@@ -205,7 +205,7 @@ function RandomLevelsWindow({ mode, drawing }: { mode: 'level' | 'game'; drawing
           <div className="mix-done" role="status">
             {done.recoloured.length > 0 && !done.rooms.length ? <><b>{done.recoloured.length === 1 ? 'New colours are on.' : `${done.recoloured.length} rooms have new colours.`}</b> Build &amp; Play to see {done.recoloured.length === 1 ? 'them' : 'it'} in the game.</> : done.rooms.length ? <><b>{done.rooms.length === 1 ? '1 room is new.' : `${done.rooms.length} rooms are new.`}</b>{done.stopped && ' You stopped before the rest.'} Build &amp; Play to try {done.rooms.length === 1 ? 'it' : 'them'}, or keep editing: everything on the land can be moved, changed and deleted.</>
               : done.stopped ? 'Stopped before the first room was ready.' : 'Nothing was made.'}
-            {done.recoloured.length > 0 && done.rooms.length > 0 && ` ${done.recoloured.length === 1 ? 'One room keeps' : `${done.recoloured.length} rooms keep`} the old land in new colours.`}
+            {done.recoloured.length > 0 && done.rooms.length > 0 && ` ${done.recoloured.length === 1 ? 'One room keeps' : `${done.recoloured.length} rooms keep`} the old land, in new colours and with a few plants where they fit.`}
             {done.failed.length > 0 && ` ${done.failed.map((a) => roomLabel(game, a)).join(', ')} ${done.failed.length === 1 ? 'keeps what it had' : 'keep what they had'}: nothing that fits was found. Another code or a smaller size may work.`}
           </div>
         )}

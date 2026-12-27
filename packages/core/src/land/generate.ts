@@ -10,7 +10,7 @@ import { MONKEY_TRAITS, TEMPER_RANGE, type MonkeyTemper } from '../game/monkeyTe
 import { STAGE_NAMES } from '../game/levelNames.js';
 import { type Exit, type Level, type Vec3, rotate } from '../formats/level.js';
 import { Dice } from '../project/dice.js';
-import { type AssetRoom, objectBarrier, objectKinds } from '../project/importAssets.js';
+import { type AssetRoom, objectBarrier, objectKinds, skyPieces } from '../project/importAssets.js';
 import { type AddHintEdit, type CompileContext, type LevelEdit, compileLevel } from '../project/levelEdits.js';
 import { canMix } from '../project/randomize.js';
 import type { LandEdit } from './build.js';
@@ -18,6 +18,7 @@ import { type Furniture, type Wanted, furnish } from './furnish.js';
 import { type Finish, isRace, raceCourse } from './race.js';
 import { LAND_WORLDS, type LandWish, landCode } from './landCode.js';
 import { BUSY, Kind, CELL, DIRS, middle, packPlan } from './plan.js';
+import { plantSpots } from './dress.js';
 import { PROPS } from './props.js';
 import { type Gate, SHAPES, type Shape, type Site, sketchLand } from './shape.js';
 import { themeLook } from './themes.js';
@@ -113,11 +114,21 @@ export class LandMaker {
     return { world, name, shapes, first: rooms[0] === area, nth: rooms.indexOf(area) };
   }
 
-  /** New colours for a room that keeps its land: those of its level, if other rooms of it are made anew. */
+  /** New colours, sky and plants for a room that keeps its land: those of its level, if other rooms of it are made anew. */
   recolour(area: number): { area: number; edits: LevelEdit[]; world: string } {
     const { seed, world: wanted } = this.wish, stage = this.stageOf(area), known = this.stages.includes(stage);
     const world = wanted === 'own' ? undefined : known ? this.level(area).world : wanted === 'any' ? new Dice(seed, 'colours', stage).pick(LAND_WORLDS.slice(2)) : wanted;
-    return { area, edits: world ? [{ type: 'look', area, colours: world, made: landCode(this.wish) }] : [], world: world ?? ownWorld(area) };
+    if (!world) return { area, edits: [], world: ownWorld(area) };
+    const { level } = this.game.room(area), about = WORLDS[world], d = new Dice(seed, area, 'dress'), look = { type: 'look', area, colours: world } as const;
+    const ctx: CompileContext = { ...this.game.context(area), lands: new Map() }, code = landCode(this.wish);
+    let room = this.taking(level, [look], ctx, code);
+    // Rooms without a sky are closed all round.
+    for (const sky of skyPieces(level).length ? d.shuffled(about.skies).filter((s) => s !== area) : []) {
+      try { room = this.taking(level, [{ ...look, sky }], ctx, code); break; } catch { /* no space for this one */ }
+    }
+    const spots = this.wish.shape === 'plain' ? [] : spaced(d.shuffled(plantSpots(level)), PLANTS_APART).slice(0, PLANTS), kinds = d.shuffled(about.plants).slice(0, 3);
+    kinds.forEach((prop, n) => { room.take(spots.flatMap((pos, k) => (k % kinds.length === n ? propEdits(area, prop, pos, d.below(4), `land-s${k}`) : []))); });
+    return { area, edits: room.edits(), world };
   }
 
   room(area: number): MadeRoom {
@@ -321,21 +332,34 @@ export class LandMaker {
   private scenery(area: number, furniture: Furniture, take: (more: LevelEdit[]) => boolean): number {
     const kinds = [...new Set(furniture.things.map((t) => t.prop))].map((prop) => {
       const all = furniture.things.map((t, k) => ({ t, k })).filter((q) => q.t.prop === prop);
-      const edits = all.flatMap(({ t, k }): LevelEdit[] => {
-        const p = PROPS[prop];
-        return p.parts.map(([piece, x, y, z], n) => {
-          const off = rotate([x, y, z], t.turn);
-          return {
-            type: 'add', area, kind: 'scenery', id: `land-s${k}${n ? `-${n}` : ''}`, template: piece, from: p.room, pos: t.pos.map((c, a) => c + off[a]) as Vec3, turn: t.turn,
-            collision: !!p.box && !n, ...(p.box && !n ? { box: { size: p.box, at: [-x, -y, -z] as Vec3 } } : {}),
-          };
-        });
-      });
+      const edits = all.flatMap(({ t, k }) => propEdits(area, prop, t.pos, t.turn, `land-s${k}`));
       return { rank: Math.min(...all.map((q) => q.t.rank)), n: all.length, edits };
     }).sort((a, b) => a.rank - b.rank);
     if (take(kinds.flatMap((k) => k.edits))) return furniture.things.length;
     return kinds.reduce((sum, k) => sum + (take(k.edits) ? k.n : 0), 0);
   }
+}
+
+/** Plants in a room that keeps its land: so many at most, and so far from each other. */
+const PLANTS = 12, PLANTS_APART = 900;
+
+/** The edits that put a thing of props.ts somewhere. */
+function propEdits(area: number, prop: string, pos: Vec3, turn: number, id: string): LevelEdit[] {
+  const p = PROPS[prop];
+  return p.parts.map(([piece, x, y, z], n) => {
+    const off = rotate([x, y, z], turn);
+    return {
+      type: 'add', area, kind: 'scenery', id: `${id}${n ? `-${n}` : ''}`, template: piece, from: p.room, pos: pos.map((c, a) => c + off[a]) as Vec3, turn,
+      collision: !!p.box && !n, ...(p.box && !n ? { box: { size: p.box, at: [-x, -y, -z] as Vec3 } } : {}),
+    };
+  });
+}
+
+/** Those of a list that are far enough from the ones before them. */
+function spaced(all: Vec3[], far: number): Vec3[] {
+  const out: Vec3[] = [];
+  for (const p of all) if (!out.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < far)) out.push(p);
+  return out;
 }
 
 /** How high above the ground the flying ones are in the game's own rooms. */

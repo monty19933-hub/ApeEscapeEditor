@@ -11,10 +11,13 @@ import type { LandWish } from '../src/land/landCode.js';
 import { BUSY, cellAt, middle, standing, unpackPlan } from '../src/land/plan.js';
 import { RACES, isRace, raceCourse, readFinish } from '../src/land/race.js';
 import { WORLDS } from '../src/land/worlds.js';
+import { skyPieces } from '../src/project/importAssets.js';
 import { type LevelEdit, LEVEL_MAX_BYTES, compileLevel } from '../src/project/levelEdits.js';
 import { gameWorld, haveSource } from './fixture.js';
 
 const ANY: LandWish = { seed: 1, shape: 'any', world: 'any', size: 'any', level: 'normal' };
+/** Without file offsets, which change when a level grows. */
+const strip = (x: unknown) => JSON.parse(JSON.stringify(x, (k, v) => (k === 'offset' || k === 'navOffset' ? undefined : ArrayBuffer.isView(v) ? [...(v as Uint8Array)] : v)));
 const hash = (x: unknown) => crypto.createHash('sha1').update(JSON.stringify(x)).digest('hex').slice(0, 12);
 
 describe.skipIf(!haveSource)('rooms with a task of their own', () => {
@@ -119,8 +122,8 @@ describe.skipIf(!haveSource)('rooms with a task of their own', () => {
   it('new colours change palettes and light, and nothing else', () => {
     const themes = Object.keys(WORLDS);
     maker.recoloured.forEach((a, i) => {
-      const { edits, world: theme } = maker.recolour(a), look = edits[0] as LevelEdit & { colours: string };
-      expect(edits.length).toBe(1);
+      const { edits, world: theme } = maker.recolour(a), { sky: _, ...look } = edits[0] as LevelEdit & { colours: string; sky?: number };
+      expect(edits.filter((e) => e.type === 'look').length).toBe(1);
       expect(themes).toContain(theme);
       const before = world.room(a).level, ctx = world.context(a), done = compile(a, [{ ...look, colours: themes[i % themes.length] } as LevelEdit]), l = parseLevel(done.bytes);
       expect(done.bytes.length).toBe(before.bytes.length);
@@ -143,6 +146,30 @@ describe.skipIf(!haveSource)('rooms with a task of their own', () => {
       });
       expect(palettes, a.toString(16)).toBeGreaterThan(0);
     });
+  }, 90_000);
+
+  it('a new sky and plants fit, are never solid, and stand clear of all that matters', () => {
+    const dressed = maker.recoloured.map((a) => ({ a, ...maker.recolour(a) }));
+    expect(hash(maker.recoloured.map((a) => new LandMaker(world, ANY).recolour(a).edits))).toBe(hash(dressed.map((d) => d.edits)));
+    for (const { a, edits } of dressed) {
+      const before = world.room(a).level, { bytes } = compile(a, edits), l = parseLevel(bytes), name = a.toString(16);
+      expect(bytes.length, name).toBeLessThanOrEqual(LEVEL_MAX_BYTES);
+      for (const key of ['objects', 'exits', 'starts', 'items', 'monkeys', 'routes', 'hints'] as const) expect(strip(l[key]), `${name} ${key}`).toEqual(strip(before[key]));
+      expect(strip(l.collision), name).toEqual(strip(before.collision));
+      // What was there keeps its number, because programs name pieces by it; only the sky may be another one.
+      const sky = new Set(skyPieces(before)), look = edits[0] as LevelEdit & { sky?: number };
+      before.instances.forEach((ins, k) => { if (!sky.has(k)) expect(strip(l.instances[k]), `${name} piece ${k}`).toEqual(strip(ins)); });
+      if (!sky.size) expect(look.sky, name).toBeUndefined();
+      const plants = edits.filter((e) => e.type === 'add') as (LevelEdit & { pos: Vec3; collision: boolean; kind: string })[], points = [...before.starts, ...before.items, ...before.objects].map((q) => q.pos);
+      expect(plants.length, name).toBeLessThanOrEqual(12);
+      for (const p of plants) {
+        expect([p.kind, p.collision]).toEqual(['scenery', false]);
+        expect(Math.min(Infinity, ...points.map((q) => Math.hypot(p.pos[0] - q[0], p.pos[2] - q[2]))), name).toBeGreaterThan(500);
+      }
+    }
+    // All seven trainings have some, and three of the bosses' rooms a sky.
+    expect(dressed.filter((d) => d.a >= 0x5c && d.edits.length > 1).length).toBe(7);
+    expect(dressed.filter((d) => (d.edits[0] as { sky?: number }).sky !== undefined).length).toBeGreaterThanOrEqual(3);
   }, 90_000);
 
   it('rooms of a level share its colours, and “the level’s own” style changes nothing', () => {
