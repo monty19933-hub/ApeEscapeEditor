@@ -6,12 +6,12 @@ The long runs were made on the build before the last. The final one (4,428 edits
 
 ## From level to level in one go
 
-`play_game.py --chain --quick`: from the first level through the Time Station to whatever level the game offers next, as somebody would play it. To keep it short, each level asked for one monkey.
+`play_game.py --chain`, on the land of version 1.0: from the first level through the Time Station to whatever level the game offers next, as somebody would play it, with **all the monkeys each level asks for**.
 
-* **20 levels in one go**, from Rumbling Lake (was Fossil Field) to Pearl Canyon (was TV Tower), up to the gate of Specter's Land. No life lost. [Pictures](phase10-random-chain.jpg)
+* **20 levels in one go**, from Rumbling Lake (was Fossil Field) to Pearl Canyon (was TV Tower), up to the gate of Specter's Land. Spike got stuck nowhere and lost no life; the script topped up his health. [Pictures](phase10-random-chain.jpg)
+* **124 monkeys caught:** 121 with the net from start to end. The other 3 (in `2B`, `38` and `3B`) got away twice, and the script put Spike beside them.
 * Both races against Jake were won: the first on foot, the second with the Super Hoop.
 * Every level choice showed the new names.
-* Helped: 1 of the 22 catches, where a monkey got away twice, was made by putting Spike beside the monkey.
 * **Skipped in this run:** six trainings (ticked off the way the game does it) and two bosses (Spike walked through the boss's door; then the boss counted as beaten). Both are covered below.
 
 ## Specter's Land, from its gate room to the end
