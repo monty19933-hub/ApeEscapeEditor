@@ -207,7 +207,7 @@ class Player:
 
     def go(self, goal, where, seconds, near=100):
         """Walks to a point that may move. where() gives it, or None when it is over. Returns True when there."""
-        room = self.rooms[where]; way = []; still = 0; end = self.e.r32(emu.LOOPS) + seconds * 30; jump = False; tick = 0; air = 0
+        room = self.rooms[where]; way = []; still = 0; end = self.e.r32(emu.LOOPS) + seconds * 30; jump = False; tick = 0; air = 0; free = 0
         while self.e.r32(emu.LOOPS) < end:
             self.care()
             if self.area != where or self.mode not in PLAYING:
@@ -230,7 +230,13 @@ class Player:
                 if tick % 6 == 0 or not way or a not in way or way[-1] != b:
                     way = room.way(a, b)
                     if way is None:
-                        return False
+                        # Hanging on an edge, or in a corner the map takes for closed: jump about, as anybody would.
+                        if free == 16:
+                            return False
+                        w = free * 3 * math.pi / 4; dx, dz = 600 * math.sin(w), 600 * math.cos(w); free += 1; way = []
+                        for button, n in ((0, 4), (emu.BUTTONS['R1'], 6), (0, 6), (emu.BUTTONS['R1'], 6), (0, 16)):
+                            self.e.set_buttons(button); self.steer.step(dx, dz, frames=n)
+                        G.set_sticks(self.e); self.e.wait_frames(20); continue
                 k = way.index(a) if a in way else 0
                 to = room.mid(way[min(k + 1, len(way) - 1)]); step = abs(to[1] - room.mid(a)[1]) > 60
                 if not step and len(a) == 2:
@@ -314,6 +320,8 @@ class Player:
             if self.area == HUB or self.area in RACES:   # Jake waits right behind the last monkey
                 break
             here = self.area; visits[here] = visits.get(here, 0) + 1
+            if stage in BOSSES and BOSSES[stage][0] in self.bosses:
+                self.e.write_mem(EVENTS + BOSSES[stage][1], b'\5')     # a room left behind writes its own older note over it
             self.e.wait_frames(30, stall=20); self.exact(True); self.steer = G.Steer(self.e); self.e.press('CROSS', 4, 8)
             door = next((x for x in self.rooms[here].exits if stage in BOSSES and x['to'] == BOSSES[stage][0] and x['to'] not in self.bosses), None)
             if door:

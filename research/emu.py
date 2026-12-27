@@ -664,11 +664,20 @@ class Emu:
         if not self.holding:
             seen = self._peek(TICK_SEEN)
 
+            look = [time.time() + 0.5]
+
             def held():
                 if self._peek(TICK_COUNT):
                     self.poke(TICK_COUNT, bytes(4))
                     return False
-                return self._peek(TICK_SEEN) != seen
+                if self._peek(TICK_SEEN) != seen:
+                    return True
+                # Let go and held again before the emulator noticed: then it has been waiting there all along.
+                if time.time() > look[0]:
+                    look[0] = time.time() + 0.5
+                    with self.halted():
+                        return TICK_CODE <= g.regs()["pc"] < TICK_CODE + 0x2C
+                return False
             self.poke(TICK_COUNT, bytes(4))
             self._until(held, stall, "it never came to its main loop")
             self.holding = True
