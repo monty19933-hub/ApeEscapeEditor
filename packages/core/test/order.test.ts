@@ -91,8 +91,10 @@ function run(mem: { read(a: number, size: number, signed: boolean): number; writ
 }
 
 describe.skipIf(!haveSource)('level order in the game', () => {
-  const img = haveSource ? new BinImage(SOURCE_BIN) : (undefined as never);
-  const hed = Hed.read(img), file = findFile(readIso(img), '/SCUS_944.23'), exe = new PsxExe(img.read(file.lba, file.size)), areas = readAreas(exe);
+  // Skipped tests still run this part, so without the disc nothing may be read here.
+  const img = haveSource ? new BinImage(SOURCE_BIN) : (undefined as never), hed = haveSource ? Hed.read(img) : (undefined as never);
+  const exe = haveSource ? (({ lba, size }) => new PsxExe(img.read(lba, size)))(findFile(readIso(img), '/SCUS_944.23')) : (undefined as never);
+  const areas = haveSource ? readAreas(exe) : [];
   const member = (i: number) => readMember(img, hed, i);
   const firstRoom = (stage: number) => Math.min(...areas.filter((a) => (a.info & 0xffff) === stage).map((a) => a.id));
   /** Memory with one program loaded, for an order. */
