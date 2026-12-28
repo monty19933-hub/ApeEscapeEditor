@@ -2,16 +2,17 @@ import { create } from 'zustand';
 import { pieceBottom } from './pieceBottom';
 import { toGameChars } from '@aee/core/src/formats/gameText';
 import { DEFAULT_NEAR, type Motion, motionFromWay, onCircle, type PathMotion } from '@aee/core/src/game/motion';
+import { BAR_LENGTH, type BarLook, barSpan } from '@aee/core/src/game/bars';
 import { isGameEdit, isOriginalOrder, LEVEL_ORDER } from '@aee/core/src/game/levelOrder';
 import { type LandTool, redraw } from '@aee/core/src/land/draw';
 import type { LandEdit as CoreLand } from '@aee/core/src/land/build';
 import type { LandPlan } from '@aee/core/src/land/plan';
 import type { LevelEdit as CoreEdit } from '@aee/core/src/project/levelEdits';
 import type {
-  AddHintEdit, AddItemEdit, AddMonkeyEdit, MonkeyDress, MonkeyTemper, MonkeyTrait, AddObjectEdit, AddSceneryEdit, AddVolumeEdit, AreaScene, BuildOutcome, HintEdit, HintInfo, HintRobotKind, LandEdit, LandResult, MotionEdit, OrderEdit, LevelEdit, LoadedGame, LookEdit, MarkerKind, ModelId, MonkeyEdit, MonkeyModelId, PositionEdit, ProjectInfo, AreaSummary, RoomAssets, RoomUsage, SceneBatch, ObjectTypeInfo, SceneMarker,
+  AddBarEdit, AddHintEdit, AddItemEdit, AddMonkeyEdit, MonkeyDress, MonkeyTemper, MonkeyTrait, AddObjectEdit, AddSceneryEdit, AddVolumeEdit, AreaScene, BuildOutcome, HintEdit, HintInfo, HintRobotKind, LandEdit, LandResult, MotionEdit, OrderEdit, LevelEdit, LoadedGame, LookEdit, MarkerKind, ModelId, MonkeyEdit, MonkeyModelId, PositionEdit, ProjectInfo, AreaSummary, RoomAssets, RoomUsage, SceneBatch, ObjectTypeInfo, SceneMarker,
   StageEdit, StageSummary, SurfaceName, TerrainEdit, TextureInfo, Vec3, MixResult } from '@shared/api';
 
-type AddKind = 'item' | 'monkey' | 'object' | 'scenery' | 'volume' | 'hint';
+type AddKind = 'item' | 'monkey' | 'object' | 'scenery' | 'volume' | 'hint' | 'bar';
 type RemoveKind = 'item' | 'monkey' | 'object' | 'volume' | 'instance';
 type AddEdit = Extract<LevelEdit, { type: 'add' }>;
 export type Edits = Record<string, LevelEdit>;
@@ -37,15 +38,16 @@ export const keyOf = (e: LevelEdit) =>
       : `position:${e.area}:${e.kind}:${e.index}`;
 
 /** What a marker of each kind is called when added to, or removed from, the project. */
-const ADD_KIND: Partial<Record<MarkerKind, AddKind>> = { item: 'item', monkey: 'monkey', object: 'object', geometry: 'scenery', volume: 'volume', hint: 'hint' };
-const REMOVE_KIND: Partial<Record<MarkerKind, RemoveKind>> = { item: 'item', monkey: 'monkey', object: 'object', geometry: 'instance', volume: 'volume', hint: 'volume' };
+const ADD_KIND: Partial<Record<MarkerKind, AddKind>> = { item: 'item', monkey: 'monkey', object: 'object', geometry: 'scenery', volume: 'volume', hint: 'hint', bar: 'bar' };
+const REMOVE_KIND: Partial<Record<MarkerKind, RemoveKind>> = { item: 'item', monkey: 'monkey', object: 'object', geometry: 'instance', volume: 'volume', hint: 'volume', bar: 'volume' };
 const originalIndex = (m: SceneMarker) => (m.kind === 'monkey' ? m.monkeyRow ?? -1 : m.target.index);
 const newMarkerId = (kind: AddKind, id: string) => `${kind}-new-${id}`;
 
-/** What a click in the level places: a pickup type id, a monkey, an object type, a scenery copy (`from` another room) or a box. */
-export type Placing = number | 'monkey' | { object: number; from?: number } | { scenery: number; from?: number } | { box: SurfaceName } | { hint: HintRobotKind } | null;
+/** What a click in the level places: a pickup type id, a monkey, an object type, a scenery copy (`from` another room), a bar or a box. */
+export type Placing = number | 'monkey' | { object: number; from?: number } | { scenery: number; from?: number } | { box: SurfaceName } | { bar: BarLook } | { hint: HintRobotKind } | null;
 const placingField = <K extends string, V>(p: Placing, k: K): V | null => (p !== null && typeof p === 'object' && k in p ? (p as unknown as Record<K, V>)[k] : null);
 export const placingBox = (p: Placing) => placingField<'box', SurfaceName>(p, 'box');
+export const placingBar = (p: Placing) => placingField<'bar', BarLook>(p, 'bar');
 export const placingHint = (p: Placing) => placingField<'hint', HintRobotKind>(p, 'hint');
 export const placingObject = (p: Placing) => placingField<'object', number>(p, 'object');
 export const placingScenery = (p: Placing) => placingField<'scenery', number>(p, 'scenery');
@@ -65,6 +67,9 @@ export function placedThing(p: Placing, scene: AreaScene | null, type?: ObjectTy
 
 /** How far above a clicked surface a new pickup floats, in game units. */
 const PICKUP_HOVER = 128;
+/** A new bar, and how far above the clicked ground it hangs: Spike reaches it with one jump. */
+export const NEW_BAR = { length: 1024, turn: 0 } as const;
+const BAR_HEIGHT = 448;
 
 /** Messages from the main process arrive wrapped in Electron's own wording. */
 export const errorText = (e: unknown) => String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (\w*Error: )?/, '');
@@ -118,7 +123,7 @@ export const ASSET_TABS = [
   { key: 'objects', label: 'Objects' },
   { key: 'platforms', label: 'Platforms & Scenery' },
   { key: 'look', label: 'Sky & Ground' },
-  { key: 'boxes', label: 'Collision Boxes' },
+  { key: 'boxes', label: 'Boxes & Bars' },
   { key: 'textures', label: 'Textures' },
 ] as const;
 export type AssetTab = (typeof ASSET_TABS)[number]['key'];
@@ -126,7 +131,7 @@ export type AssetTab = (typeof ASSET_TABS)[number]['key'];
 export const LAYERS = [
   { key: 'terrain', label: 'Level geometry' },
   { key: 'collision', label: 'Collision' },
-  { key: 'boxes', label: 'Added collision boxes' },
+  { key: 'boxes', label: 'Added boxes & invisible bars' },
   { key: 'objects', label: 'Objects' },
   { key: 'monkeys', label: 'Monkeys' },
   { key: 'collectibles', label: 'Pickups' },
@@ -198,6 +203,7 @@ interface EditorState {
   /** The same while it is being dragged: shown at once, but not a change yet. */
   dragMarker(m: SceneMarker, to: Vec3): void;
   dragBox(id: string, pos: Vec3, size: Vec3): void;
+  dragBar(id: string, pos: Vec3, length: number): void;
   /** End a drag: keep where it is as one undoable step, or put it back. */
   endDrag(keep: boolean): void;
   setPlacing(p: Placing): void;
@@ -211,6 +217,8 @@ interface EditorState {
   addObject(objectType: number, pos: Vec3, from?: number): boolean;
   /** Add an invisible collision box with its bottom at `pos`. */
   addBox(surface: SurfaceName, pos: Vec3, size?: Vec3, motion?: Motion): boolean;
+  /** Add a bar to hang from; `pos` is its middle. */
+  addBar(pos: Vec3, bar: Pick<AddBarEdit, 'length' | 'turn' | 'look' | 'motion'>): boolean;
   /** Add a copy of a scenery piece; solid pieces bring their collision volume, and what moves in the game goes on moving (`motion` null: not). */
   addScenery(template: number, pos: Vec3, turn?: number, solid?: boolean, from?: number, motion?: Motion | null): boolean;
   /** Add a hint robot. */
@@ -227,12 +235,13 @@ interface EditorState {
   /** Drag one of the places it goes to (`null`: the middle of its circle), `to` in the level. */
   dragStop(m: SceneMarker, stop: number | null, to: Vec3): void;
   setBox(id: string, change: { size?: Vec3; surface?: SurfaceName }, label?: string): void;
+  setBar(id: string, change: Partial<Pick<AddBarEdit, 'length' | 'turn' | 'look'>>, label?: string): void;
   setMonkeyText(m: SceneMarker, field: 'name' | 'description', text: string): void;
   /** Change the clothes or the gear of a monkey. */
   dressMonkey(m: SceneMarker, dress: MonkeyDress): void;
   /** Make a scenery copy firm, or something to walk through. */
   setSolid(id: string, on: boolean): void;
-  /** Turn the selected scenery copy or hint robot by a quarter turn. */
+  /** Turn the selected scenery copy, box or hint robot by a quarter turn, a bar by half of that. */
   turnSelection(): void;
   /** Turn a scenery copy by a quarter turn. */
   turnScenery(id: string): void;
@@ -316,6 +325,8 @@ function addedMarker(e: AddEdit, { scene, edits, game, assets }: Room & { scene:
   switch (e.kind) {
     case 'volume':
       return { ...base, kind: 'volume', target: { kind: 'volume', index: -1 }, size: e.size, surface: e.surface, ...inWords(e.motion), canFall: true, canPush: true, label: e.id.startsWith('fresh-floor-') ? 'Floor' : `New ${SURFACE_LABEL[e.surface]} box`, pos: e.pos };
+    case 'bar':
+      return { ...base, kind: 'bar', target: { kind: 'volume', index: -1 }, bar: { length: e.length, turn: e.turn, look: e.look }, ...inWords(e.motion), label: 'New bar', pos: e.pos };
     case 'hint':
       return { ...base, kind: 'hint', target: { kind: 'volume', index: -1 }, hint: { robot: e.robot, angle: e.angle, pages: e.pages }, label: HINT_NAME[e.robot], pos: e.pos };
     case 'scenery': {
@@ -410,6 +421,7 @@ export function placementAt(s: Pick<EditorState, 'snap' | 'gridSize' | 'scene' |
   if (p === 'monkey') {
     return (s.scene && nodePos(s.edits, s.scene.areaId, s.scene.navNodes, monkeyNode(s, point))) ?? at;
   }
+  if (placingBar(p) !== null) return [at[0], at[1] - BAR_HEIGHT, at[2]];
   const piece = placingScenery(p), from = placingFrom(p);
   const room = from === undefined ? s.scene : s.library?.areaId === from ? s.library : from === s.scene?.areaId ? s.scene : null;
   // Stand it on the spot, also when its own middle is higher up.
@@ -633,7 +645,7 @@ export const useEditor = create<EditorState>((set, get) => {
     const { areaId: area, edits } = get();
     if (area === null) return null;
     if (!m.addId) return [motionKey(area, m.target.index), motion && { type: 'motion', area, kind: 'instance', index: m.target.index, motion }];
-    const key = addKey(area, ADD_KIND[m.kind]!, m.addId), before = edits[key] as AddSceneryEdit | AddVolumeEdit | undefined;
+    const key = addKey(area, ADD_KIND[m.kind]!, m.addId), before = edits[key] as AddSceneryEdit | AddVolumeEdit | AddBarEdit | undefined;
     if (!before) return null;
     const { motion: _, ...rest } = before;
     return [key, motion && motion.how !== 'still' ? { ...rest, motion } : rest as AddSceneryEdit];
@@ -727,6 +739,11 @@ export const useEditor = create<EditorState>((set, get) => {
       const before = get().edits[key] as AddVolumeEdit | undefined;
       if (before) showDrag('Change collision box', key, { ...before, pos, size });
     },
+    dragBar(id, pos, length) {
+      const key = addKey(get().areaId ?? -1, 'bar', id);
+      const before = get().edits[key] as AddBarEdit | undefined;
+      if (before) showDrag('Change bar', key, { ...before, pos, length });
+    },
     endDrag(keep) {
       if (!drag) return;
       const { label, key, before } = drag, after = get().edits[key];
@@ -752,6 +769,7 @@ export const useEditor = create<EditorState>((set, get) => {
         : 'object' in p ? get().addObject(p.object, at, p.from)
         : 'hint' in p ? get().addHint(at, { robot: p.hint })
         : 'scenery' in p ? get().addScenery(p.scenery, at, undefined, undefined, p.from)
+        : 'bar' in p ? get().addBar(at, { ...NEW_BAR, look: p.bar })
         : get().addBox(p.box, at);
       if (placed && !keepPlacing) set({ placing: null });
       return true;
@@ -785,6 +803,10 @@ export const useEditor = create<EditorState>((set, get) => {
     addBox(surface, pos, size = [256, 256, 256], motion) {
       const area = get().areaId;
       return area !== null && add('Add collision box', { type: 'add', area, kind: 'volume', id: newId(), pos, size, surface, ...(motion ? { motion } : {}) });
+    },
+    addBar(pos, { length, turn, look, motion }) {
+      const area = get().areaId;
+      return area !== null && add('Add bar', { type: 'add', area, kind: 'bar', id: newId(), pos: pos.map(Math.round) as Vec3, length, turn: turn & 3, look, ...(motion ? { motion } : {}) });
     },
     addScenery(template, pos, turn, solid, from, motion) {
       const area = get().areaId;
@@ -830,13 +852,19 @@ export const useEditor = create<EditorState>((set, get) => {
       const clamped = size?.map((n) => Math.max(16, Math.min(16384, Math.round(n)))) as Vec3 | undefined;
       change(label, key, { ...before, ...(clamped ? { size: clamped } : {}), ...(surface ? { surface } : {}) });
     },
+    setBar(id, to, label = 'Change bar') {
+      const key = addKey(get().areaId ?? -1, 'bar', id), before = get().edits[key] as AddBarEdit | undefined;
+      if (!before) return;
+      const next = { ...before, ...to };
+      change(label, key, { ...next, length: Math.max(BAR_LENGTH[0], Math.min(BAR_LENGTH[1], Math.round(next.length))) });
+    },
     setMotion(m, motion, label = 'Change movement') {
       const c = withMotion(m, motion);
       if (c) change(label, ...c);
     },
     shareCircle(m, count) {
       const { areaId: area, edits } = get(), own = m.motion;
-      const e = m.addId && area !== null ? edits[addKey(area, ADD_KIND[m.kind]!, m.addId)] as AddSceneryEdit | AddVolumeEdit : undefined;
+      const e = m.addId && area !== null ? edits[addKey(area, ADD_KIND[m.kind]!, m.addId)] as AddSceneryEdit | AddVolumeEdit | AddBarEdit : undefined;
       if (!e || area === null || own?.how !== 'circle') return;
       const copies = Array.from({ length: count - 1 }, (_, k): [string, LevelEdit] => {
         const off = onCircle(own, (k + 1) / count), copy = { ...e, id: newId(), pos: e.pos.map((c, i) => c + off[i]) as Vec3, motion: { ...own, centre: own.centre.map((c, i) => c - off[i]) as Vec3 } };
@@ -879,6 +907,7 @@ export const useEditor = create<EditorState>((set, get) => {
       const m = selected();
       if (m?.hint) get().setHint(m, { angle: (m.hint.angle + 1024) & 4095 }, 'Turn hint robot');
       else if (m?.kind === 'geometry' && m.addId) get().turnScenery(m.addId);
+      else if (m?.bar && m.addId) get().setBar(m.addId, { turn: (m.bar.turn + 1) & 3 }, 'Rotate bar');
       else if (m?.kind === 'volume' && m.addId && m.size) get().setBox(m.addId, { size: [m.size[2], m.size[1], m.size[0]] }, 'Rotate collision box');
     },
     turnScenery(id) {
@@ -1108,7 +1137,7 @@ export const useEditor = create<EditorState>((set, get) => {
       if (m.addId) change(`Delete ${m.label}`, addKey(area, ADD_KIND[m.kind]!, m.addId), undefined);
       else {
         const kind = REMOVE_KIND[m.kind]!, index = originalIndex(m);
-        change(`${m.kind === 'volume' ? 'Switch off' : 'Delete'} ${m.label}`, removeKey(area, kind, index), { type: 'remove', area, kind, index });
+        change(`${m.kind === 'volume' || m.kind === 'bar' ? 'Switch off' : 'Delete'} ${m.label}`, removeKey(area, kind, index), { type: 'remove', area, kind, index });
       }
       set({ selection: null });
       return null;
@@ -1120,7 +1149,11 @@ export const useEditor = create<EditorState>((set, get) => {
       const p = get().markerPos(m);
       const beside: Vec3 = [p[0] + gridSize, p[1], p[2]];
       const own = m.addId && areaId !== null ? edits[addKey(areaId, ADD_KIND[m.kind]!, m.addId)] : undefined;
-      if (m.kind === 'volume') {
+      if (m.bar) {
+        // Beside it, or from where the game's own one is in the same direction.
+        const span = barSpan(m.bar), long = Math.hypot(span[0], span[2]), side = [-span[2] / long, 0, span[0] / long];
+        get().addBar(p.map((c, k) => c + (m.bar!.fromEnd ? span[k] / 2 : 0) + side[k] * Math.max(gridSize, 512)) as Vec3, { ...m.bar, look: m.addId ? m.bar.look : 'steel', motion: m.motion });
+      } else if (m.kind === 'volume') {
         const size = m.size ?? [256, 256, 256];
         // Beside its long side, so that the copy of a long wall is still in view.
         get().addBox(m.surface ?? 'solid', size[0] <= size[2] ? [p[0] + size[0] * 2, p[1], p[2]] : [p[0], p[1], p[2] - size[2] * 2], size, m.own ?? m.motion);

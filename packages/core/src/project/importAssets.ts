@@ -7,7 +7,7 @@
  */
 import { Level, isSkyType } from '../formats/level.js';
 import { MAGIC_RLE1, MAGIC_RLE2, MAGIC_TIM, PackRecord, Vram, parsePack, rebuildPack, rle1Encode, rle2Encode } from '../formats/texturePack.js';
-import { textureMoves } from '../formats/textureMoves.js';
+import { MOVE_SIZE, type TextureMove, textureMoves } from '../formats/textureMoves.js';
 import { isResourceType, objectType, partsOf, stubRunsIn } from '../game/objectTypes.js';
 
 /** A room things can be taken from, or brought to. */
@@ -101,11 +101,18 @@ export interface TexRef {
   clut?: Rect;
 }
 
+/** In place of a colour depth: palettes, whose moving ones let colours flow through a picture that stands still. */
+const PALETTES = 3;
+/** Pixels in a word, as a shift. */
+const narrow = (depth: number) => Math.max(0, 2 - depth);
 /** The words that hold a rectangle of pixels. */
 function inWords(r: Rect, depth: number): Rect {
-  const shift = 2 - depth, x = r.x >> shift;
+  const shift = narrow(depth), x = r.x >> shift;
   return { x, y: r.y, w: ((r.x + r.w - 1) >> shift) - x + 1, h: r.h };
 }
+
+const inPixels = (r: Rect, depth: number): Rect => ({ x: r.x << narrow(depth), y: r.y, w: r.w << narrow(depth), h: r.h });
+const entryOf = (l: Level, m: TextureMove) => l.bytes.slice(m.offset, m.offset + MOVE_SIZE);
 
 export function texRef(b: Uint8Array, p: number): TexRef {
   const tp = b[p + 0x12] | (b[p + 0x13] << 8), cl = b[p + 0x0e] | (b[p + 0x0f] << 8);
@@ -141,7 +148,7 @@ const union = (a: Rect, b: Rect): Rect => {
 };
 
 /** A model on its way into the room. Its texture references are rewritten once everything has a place. */
-interface Blob { bytes: Uint8Array; polys: number; from: AssetRoom }
+interface Blob { bytes: Uint8Array; polys: number; from: AssetRoom; made?: boolean }
 
 export interface ImportedObject { model: Uint8Array; anim: Uint8Array; record: Uint8Array }
 
@@ -175,6 +182,10 @@ export class Imports {
   private grounds: { from: AssetRoom; tile: number; to: number }[] = [];
   private pack?: Uint8Array;
   use: TextureUse = { used: 0, max: 0 };
+  /** Entries for the room's list of moving textures, so that water from other rooms goes on flowing. */
+  moves: Uint8Array[] = [];
+  /** Whether the last arrangement held any moving pictures. */
+  private moving = false;
 
   constructor(private readonly target: AssetRoom, private readonly ownPack: Uint8Array | undefined) {}
 
@@ -198,7 +209,7 @@ export class Imports {
 
   /** A model made for this room, with textures from `from`. Its bytes are changed in place. */
   addMade(from: AssetRoom, key: string, bytes: Uint8Array, polys: number): void {
-    this.blobs.set(`x${key}`, { bytes, polys, from });
+    this.blobs.set(`x${key}`, { bytes, polys, from, made: true });
   }
 
   model(from: AssetRoom, model: number): Uint8Array {
@@ -304,19 +315,56 @@ export class Imports {
     return { map, loaded, records, free };
   }
 
-  /** Give every texture a place, rewrite the models to it and rebuild the texture pack. */
+  /**
+   * Give every texture a place, rewrite the models to it and rebuild the texture pack. Moving
+   * pictures need more room than what is seen of them: where that is missing they stand still.
+   */
   finish(keep: Keep): void {
     if (this.empty) return;
-    try {
-      this.arrange(keep, false);
-    } catch (e) {
-      if ((e as Error).message !== NO_SPACE) throw e;
-      this.arrange(keep, true);
+    const before = [...this.blobs.values()].map((b) => b.bytes.slice());
+    const still = new Set<string>();
+    for (const [moving, tight] of [[true, false], [true, true], [false, false], [false, true]]) {
+      try {
+        while (!this.arrange(keep, tight, moving ? still : undefined));
+        return;
+      } catch (e) {
+        if (moving ? tight && !this.moving : (e as Error).message !== NO_SPACE || tight) throw e;
+        if (moving && !this.moving && (e as Error).message !== NO_SPACE) throw e;
+        [...this.blobs.values()].forEach((b, i) => b.bytes.set(before[i]));
+      }
     }
   }
 
-  /** `tight`: cut pictures apart wherever they only share an edge, at the price of that edge. */
-  private arrange(keep: Keep, tight: boolean): void {
+  /** The moving pictures that something brought here shows, except those of `still`. */
+  private movingFor(regions: Pick<Region, 'from' | 'depth' | 'pixels'>[], still: Set<string>): Moving[] {
+    const out: Moving[] = [], known = new Map<AssetRoom, TextureMove[][]>();
+    let room = MOST_MOVES - textureMoves(this.target.level).length;
+    for (const r of regions) {
+      if (!known.has(r.from)) known.set(r.from, movingPictures(r.from.level));
+      known.get(r.from)!.forEach((moves, i) => {
+        const key = `${r.from.area}:${i}:${r.depth}`;
+        if (still.has(key) || moves.length > room || out.some((m) => m.key === key && sameRoom(m.from, r.from))) return;
+        const rects = moves.flatMap(rectsOf).filter((a, k, all) => all.findIndex((b) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h) === k);
+        // Polygons reach a little into the pictures next to theirs, which does not count.
+        const shows = rects.some((a) => {
+          const p = inPixels(a, r.depth), q = r.pixels;
+          return r.depth === PALETTES ? inside(q, p) : Math.min(p.x + p.w, q.x + q.w) - Math.max(p.x, q.x) > SLOP && Math.min(p.y + p.h, q.y + q.h) - Math.max(p.y, q.y) > SLOP;
+        });
+        if (!shows) return;
+        room -= moves.length;
+        out.push({ from: r.from, depth: r.depth, key, moves, rects });
+      });
+    }
+    return out;
+  }
+
+  /**
+   * `tight`: cut pictures apart wherever they only share an edge, at the price of that edge.
+   * `still`: moving pictures to leave still; without it all of them. Returns false when one was added to it.
+   */
+  private arrange(keep: Keep, tight: boolean, still?: Set<string>): boolean {
+    this.moves = [];
+    this.moving = false;
     const { map, loaded, records, free } = this.occupancy(keep);
     const original = map.slice();
     const own = this.target.vram;
@@ -339,7 +387,8 @@ export class Imports {
     const regions: Region[] = [];
     const cluts = new Map<string, { data: Uint16Array; to?: Rect; at: Rect }>();
     const clutKey = (from: AssetRoom, r: Rect) => `${r.w}:${words(from.vram, r).join()}`;
-    const refs: { blob: Blob; p: number; ref: TexRef; clut?: string }[] = [];
+    const refs: { blob: Blob; p: number; ref: TexRef; clut?: string; flowing?: Region }[] = [];
+    const used: Pick<Region, 'from' | 'depth' | 'pixels'>[] = [];
     for (const blob of this.blobs.values()) {
       const seen = new Map<string, string>();
       walkPolys(blob.bytes, blob.polys, (p) => {
@@ -349,7 +398,10 @@ export class Imports {
         if (ref.clut && ownMemory(ref.clut)) {
           const at = `${ref.clut.x},${ref.clut.y},${ref.clut.w}`;
           clut = seen.get(at);
-          if (!clut) seen.set(at, (clut = clutKey(blob.from, ref.clut)));
+          if (!clut) {
+            seen.set(at, (clut = clutKey(blob.from, ref.clut)));
+            used.push({ from: blob.from, depth: PALETTES, pixels: ref.clut });
+          }
           if (!cluts.has(clut)) cluts.set(clut, { data: words(blob.from.vram, ref.clut), at: ref.clut });
         }
         refs.push({ blob, p, ref, clut });
@@ -357,7 +409,18 @@ export class Imports {
         if (!regions.some((r) => sameRoom(r.from, blob.from) && r.depth === ref.depth && inside(ref.pixels, r.pixels))) regions.push({ from: blob.from, depth: ref.depth, pixels: { ...ref.pixels }, rect: ref.image });
       });
     }
+    const made = new Set([...this.blobs.values()].filter((b) => b.made).map((b) => b.from));
+    const moving = still ? this.movingFor([...regions, ...used].filter((r) => !made.has(r.from)), still) : [];
+    this.moving = moving.length > 0;
+    // First in the list, so that what shows them is counted from them and not from a copy.
+    regions.unshift(...moving.flatMap((m) => m.rects.map((rect) => ({ from: m.from, depth: m.depth, pixels: inPixels(rect, m.depth), rect }))));
     joinRegions(regions, tight);
+    const holding = (m: Moving, rect: Rect) => regions.find((r) => r.depth === m.depth && sameRoom(r.from, m.from) && inside(rect, r.rect));
+    const torn = moving.find((m) => m.rects.some((r) => !holding(m, r)));
+    if (torn) {
+      still!.add(torn.key);
+      return false;
+    }
 
     // Rooms of one level often have the same texture in the same place: then it can stay there.
     const stays = (r: Rect, data: Uint16Array): boolean => {
@@ -372,7 +435,32 @@ export class Imports {
       fill(map, r, TAKEN);
       return true;
     };
-    for (const r of regions) if (stays(r.rect, words(r.from.vram, r.rect))) r.to = r.rect;
+    // Palettes that move go with the others of their group and not one by one.
+    const flowing = regions.filter((r) => r.depth === PALETTES);
+    if (flowing.length) {
+      for (const x of refs) if (x.clut && (x.flowing = flowing.find((r) => sameRoom(r.from, x.blob.from) && inside(x.ref.clut!, r.rect)))) x.clut = undefined;
+      for (const k of [...cluts.keys()]) if (!refs.some((x) => x.clut === k)) cluts.delete(k);
+    }
+    const shown = new Map<Region, Moving[]>();
+    for (const m of moving) for (const rect of m.rects) {
+      const r = holding(m, rect)!, all = shown.get(r) ?? [];
+      if (!all.includes(m)) shown.set(r, [...all, m]);
+    }
+    // Moving pictures the room has already, in the same place and moved the same way.
+    const ownMoves = new Set(moving.length ? textureMoves(this.target.level).map((m) => entryOf(this.target.level, m).join()) : []);
+    const there = new Set(moving.filter((m) => m.moves.every((x) => ownMoves.has(entryOf(m.from.level, x).join()))));
+    const taken = map.map((x, i) => (x === TAKEN && original[i] === FREE ? 1 : 0));
+    for (let n = -1; n !== there.size;) {
+      n = there.size;
+      for (const [r, all] of shown) if (!all.every((m) => there.has(m)) || !every(taken, r.rect, 0) || !same(words(own, r.rect), words(r.from.vram, r.rect))) all.forEach((m) => there.delete(m));
+    }
+    for (const r of regions) {
+      const all = shown.get(r);
+      if (all ? !there.has(all[0]) : !stays(r.rect, words(r.from.vram, r.rect))) continue;
+      r.to = r.rect;
+      fill(original, r.rect, TAKEN);
+      fill(map, r.rect, TAKEN);
+    }
     for (const c of cluts.values()) if (stays(c.at, c.data)) c.to = c.at;
 
     const placeCluts = (thinOnly: boolean) => {
@@ -393,10 +481,10 @@ export class Imports {
     const placed = new Map<string, Rect>(added.map((a) => [pictureKey(0, a.image, a.data), a.image]));
     for (const r of regions.filter((x) => !x.to).sort((a, b) => b.rect.h * b.rect.w - a.rect.h * a.rect.w || b.rect.h - a.rect.h)) {
       const data = words(r.from.vram, r.rect);
-      const key = pictureKey(r.depth, r.rect, data);
+      const key = shown.has(r) ? `moving ${regions.indexOf(r)}` : pictureKey(r.depth, r.rect, data);
       r.to = placed.get(key);
       if (r.to) continue;
-      const at = imageSpot(map, r.rect.w, r.rect.h, 64 << r.depth);
+      const at = imageSpot(map, r.rect.w, r.rect.h, 64 << r.depth, r.depth === PALETTES ? 16 : 1);
       if (!at) throw new Error(NO_SPACE);
       r.to = at;
       placed.set(key, at);
@@ -405,10 +493,10 @@ export class Imports {
     }
     placeCluts(false);
 
-    for (const { blob, p, ref, clut } of refs) {
+    for (const { blob, p, ref, clut, flowing: group } of refs) {
       const b = blob.bytes, shift = 2 - ref.depth;
-      if (clut) {
-        const c = cluts.get(clut)!.to!;
+      if (clut || group) {
+        const c = group ? { x: group.to!.x + ref.clut!.x - group.rect.x, y: group.to!.y + ref.clut!.y - group.rect.y } : cluts.get(clut!)!.to!;
         view(b).setUint16(p + 0x0e, (c.y << 6) | (c.x >> 4), true);
       }
       if (!ownMemory(ref.image)) continue;
@@ -425,7 +513,17 @@ export class Imports {
       }
       view(b).setUint16(p + 0x12, (tp & ~0x1f) | (page.x >> 6) | (page.y ? 0x10 : 0), true);
     }
+    for (const m of moving) if (!there.has(m)) for (const x of m.moves) {
+      const entry = entryOf(m.from.level, x);
+      rectsOf(x).forEach((rect, k) => {
+        const r = holding(m, rect)!;
+        view(entry).setUint16(4 + k * 4, r.to!.x + rect.x - r.rect.x, true);
+        view(entry).setUint16(6 + k * 4, r.to!.y + rect.y - r.rect.y, true);
+      });
+      this.moves.push(entry);
+    }
     if (added.length || palettes.length) this.pack = this.buildPack(records, original, added, palettes);
+    return true;
   }
 
   private buildPack(records: PackRecord[], original: Uint8Array, images: { image: Rect; data: Uint16Array }[], palettes: { at: Rect; data: Uint16Array }[]): Uint8Array {
@@ -473,6 +571,26 @@ export const tileClut = (t: number): Rect => ({ x: GROUND_CLUT.x, y: GROUND_CLUT
 
 /** A piece of texture to bring along: its pixels, and the words that hold them. */
 interface Region { from: AssetRoom; depth: number; pixels: Rect; rect: Rect; to?: Rect }
+
+/** Pictures or palettes the game copies onto each other all the time (water, lava, screens): they only make sense together. */
+interface Moving { from: AssetRoom; depth: number; key: string; moves: TextureMove[]; rects: Rect[] }
+/** So many entries a room's list may have; the longest of the game has 36. */
+const MOST_MOVES = 40;
+const rectsOf = (m: TextureMove): Rect[] => [{ ...m.from, w: m.w, h: m.h }, { ...m.to, w: m.w, h: m.h }];
+
+/** The moving pictures of a room, those together that share anything. */
+function movingPictures(level: Level): TextureMove[][] {
+  const groups: TextureMove[][] = [];
+  for (const m of textureMoves(level)) {
+    const mine = groups.filter((g) => g.some((x) => rectsOf(x).some((a) => rectsOf(m).some((b) => overlap(a, b)))));
+    // Entries of a group stay in their order: chains of copies depend on it.
+    const joined = [...mine.flat(), m].sort((a, b) => a.offset - b.offset);
+    for (const g of mine) groups.splice(groups.indexOf(g), 1);
+    groups.push(joined);
+  }
+  // Kind 3 copies from the screen, which looks different in every room.
+  return groups.filter((g) => g.every((m) => m.kind === 1 || m.kind === 2));
+}
 
 /** Polygons often reach a pixel or two past the edge of their picture, into the next one. */
 const SLOP = 2;
@@ -574,13 +692,13 @@ function sums(map: Uint8Array): Int32Array {
 }
 
 /** The free spot for a picture that leaves the fewest gaps: the one with the most taken neighbours. */
-function imageSpot(map: Uint8Array, w: number, h: number, pageWidth: number): Rect | undefined {
+function imageSpot(map: Uint8Array, w: number, h: number, pageWidth: number, step = 1): Rect | undefined {
   const s = sums(map);
   const count = (x: number, y: number, cw: number, ch: number) => s[(y + ch) * (W + 1) + x + cw] - s[y * (W + 1) + x + cw] - s[(y + ch) * (W + 1) + x] + s[y * (W + 1) + x];
   let best: Rect | undefined, score = -1;
   for (const [rx, ry, rw, rh] of ROOM_VRAM) {
     for (let y = ry; y + h <= ry + rh; y++) {
-      for (let x = rx; x + w <= rx + rw; x++) {
+      for (let x = rx; x + w <= rx + rw; x += step) {
         if (x + w > (x >> 6 << 6) + pageWidth || count(x, y, w, h)) continue;
         const side = (cx: number, cy: number, cw: number, ch: number, edge: boolean) => (edge ? cw * ch : count(cx, cy, cw, ch));
         const touch = side(x, y - 1, w, 1, y === ry) + side(x, y + h, w, 1, y + h === ry + rh)

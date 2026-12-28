@@ -3,20 +3,23 @@ import { ASSET_TABS, HINT_NAME, LAYERS, landIn, mixOf, roomMonkeys, changeCount,
 import type { AddVolumeEdit, AreaScene, AreaSummary, HintRobotKind, LookEdit, MarkerKind, ModelId, MonkeyClothes, MonkeyGear, MonkeyTrait, ObjectTypeInfo, SceneMarker, StageEdit, StageSummary, StyleColours, SurfaceName, TerrainEdit, Vec3 } from '@shared/api';
 import { isGameEdit, isOriginalOrder, LEVEL_ORDER } from '@aee/core/src/game/levelOrder';
 import { WORLDS } from '@aee/core/src/land/worlds';
+import { BAR_LENGTH, BAR_LOOKS, BAR_REACH, BAR_ROOM, type BarLook } from '@aee/core/src/game/bars';
+import { placeAt, wayOf } from '@aee/core/src/game/motion';
 import { DELETE_KEY, shortcut } from '../keys';
 import { NumberField, TextField } from './Fields';
 import { HintFields } from './HintEditor';
 import { MovementFields, canMove } from './Movement';
 import { useObjectModel } from '../viewport/models';
 import { useModelThumb, usePieceThumbs, useSkyThumb } from '../viewport/pieces';
-import { cardClicked, dragCard } from '../viewport/dragging';
+import { cardClicked, dragCard, picker } from '../viewport/dragging';
+import { barEndsOf, barSample, isBar } from '../viewport/bars';
 import { MARKER_STYLE } from '../viewport/space';
 
 /** Edit kinds proven in the emulator (docs/proofs). */
 const VERIFIED_MOVES = new Set(['item', 'object', 'start', 'instance', 'monkeyNode', 'exit']);
 
 const KIND_LABEL: Record<MarkerKind, string> = {
-  monkey: 'Monkeys', item: 'Pickups', object: 'Objects', start: 'Player starts', exit: 'Exits', geometry: 'Scenery pieces', volume: 'Collision boxes', hint: 'Hint robots',
+  monkey: 'Monkeys', item: 'Pickups', object: 'Objects', start: 'Player starts', exit: 'Exits', geometry: 'Scenery pieces', volume: 'Collision boxes', hint: 'Hint robots', bar: 'Bars to hang from',
 };
 
 const kb = (n: number) => `${Math.round(n / 1024)} KB`;
@@ -168,6 +171,7 @@ export function Inspector() {
             )}
             <PositionFields marker={marker} />
             {marker.kind === 'volume' && marker.addId && <BoxFields id={marker.addId} area={area.id} />}
+            {marker.bar && marker.addId && <BarFields id={marker.addId} bar={marker.bar} />}
             {canMove(marker) && <MovementFields marker={marker} />}
             {advanced && Object.entries(marker.advanced).map(([k, v]) => <Prop key={k} label={k} value={String(v)} mono />)}
             {deletable && (
@@ -175,8 +179,8 @@ export function Inspector() {
                 <button className="small-btn" onClick={act(st.duplicateSelection)} title={`Duplicate (${shortcut('D')})`}>Duplicate</button>
                 {marker.hint && !marker.addId && edits[`hint:${area.id}:hint:${marker.target.index}`] && <button className="small-btn" onClick={() => st.restore(marker)} title="Give it its original text, direction and behaviour back">Restore</button>}
                 {marker.kind === 'monkey' && !marker.addId && edits[`monkey:${area.id}:monkey:${marker.monkeyRow}`] && <button className="small-btn" onClick={() => st.restore(marker)} title="Give it its original name, clothes and weapons back">Restore</button>}
-                {(marker.hint || ((marker.kind === 'geometry' || marker.kind === 'volume') && marker.addId)) && <button className="small-btn" onClick={st.turnSelection} title="Turn by 90° (R)">Rotate</button>}
-                <button className="small-btn danger" onClick={act(st.deleteSelection)} title={`Delete (${DELETE_KEY})`}>{marker.kind === 'volume' && !marker.addId ? 'Switch off' : 'Delete'}</button>
+                {(marker.hint || ((marker.kind === 'geometry' || marker.kind === 'volume' || marker.kind === 'bar') && marker.addId)) && <button className="small-btn" onClick={st.turnSelection} title={`Turn by ${marker.bar ? 45 : 90}° (R)`}>Rotate</button>}
+                <button className="small-btn danger" onClick={act(st.deleteSelection)} title={`Delete (${DELETE_KEY})`}>{(marker.kind === 'volume' || marker.kind === 'bar') && !marker.addId ? 'Switch off' : 'Delete'}</button>
               </div>
             )}
             <SelectionNotes marker={marker} moved={!marker.addId && !!edits[editKey(area.id, marker)]} />
@@ -185,7 +189,7 @@ export function Inspector() {
         {area && scene && !marker && (
           <div className="prop-group">
             <div className="prop-group-title">In this room</div>
-            {(['monkey', 'item', 'object', 'hint', 'start', 'exit', 'geometry'] as const).map((k) => {
+            {(['monkey', 'item', 'object', 'hint', 'start', 'exit', 'bar', 'geometry'] as const).map((k) => {
               const ms = markers.filter((m) => m.kind === k);
               if (!ms.length) return null;
               const n = k === 'monkey' ? monkeyCount(st) : ms.length;
@@ -246,11 +250,35 @@ function PositionFields({ marker }: { marker: SceneMarker }) {
   return <div className="axes">{axis('X', 0, 1)}{axis('Height', 1, -1)}{axis('Z', 2, 1)}</div>;
 }
 
+interface Note { text: string; warn?: boolean; experimental?: boolean }
+
+/** How a bar can be reached, and whether there is room to hang from it: along all of it and all of its way. */
+function barNotes(m: Parameters<typeof barEndsOf>[0], pos: Vec3): Note[] {
+  const [a, b] = barEndsOf(m, pos), way = m.motion && m.motion.how !== 'still' ? wayOf(m.motion) : undefined, round = way ? way.legs.reduce((n, l) => n + l.frames, 0) / 15 : 0;
+  // Looked at from a little below, and not right at the ends: the pole or beam itself and its posts do not count.
+  const heights = Array.from({ length: way ? 16 : 1 }, (_, t) => (way ? placeAt(way, (round * t) / 16) : [0, 0, 0])).flatMap((off) =>
+    [0.1, 0.3, 0.5, 0.7, 0.9].map((part) => {
+      const h = picker?.above(a.map((c, k) => c + (b[k] - c) * part + off[k] + (k === 1 ? 64 : 0)) as Vec3);
+      return h === null || h === undefined ? null : h + 64;
+    })).filter((h): h is number => h !== null);
+  const notes: Note[] = [];
+  if (heights.length) {
+    const low = Math.round(Math.min(...heights));
+    if (low < BAR_ROOM) { if (m.addId) notes.push({ text: `Too low: somewhere the ground is only ${low} below it, and Spike needs ${BAR_ROOM} to hang there. Raise it.`, warn: true }); }
+    else if (low <= BAR_REACH.jump) notes.push({ text: `${low} above the ground: one jump is enough.` });
+    else if (low <= BAR_REACH.double) notes.push({ text: `${low} above the ground: Spike needs a double jump.` });
+    else notes.push({ text: `At least ${low} above the ground: too high to jump at from below, but he can come from something higher.` });
+  }
+  if (way) notes.push({ text: 'Keep its way clear of walls, for him as well as for the bar.' });
+  return notes;
+}
+
 /** What to know about the selected thing. */
 function SelectionNotes({ marker: m, moved }: { marker: SceneMarker; moved: boolean }) {
   const copy = useEditor((s) => s.game?.objectTypes.find((t) => t.id === m.objectType)?.copy ?? 'untested');
   const choices = useEditor((s) => (m.kind === 'monkey' && !m.addId ? s.scene?.markers.filter((x) => x.kind === 'monkey' && x.monkeyRow === m.monkeyRow).length ?? 1 : 1));
-  const notes: { text: string; warn?: boolean; experimental?: boolean }[] = [];
+  useEditor((s) => s.edits); // what stands below it may have changed
+  const notes: Note[] = [], pos = useEditor.getState().markerPos(m);
   if (moved && !VERIFIED_MOVES.has(m.target.kind)) notes.push({ text: 'Moved. This is built into the game, but not yet checked in-game.', experimental: true });
   switch (m.kind) {
     case 'geometry':
@@ -262,6 +290,13 @@ function SelectionNotes({ marker: m, moved }: { marker: SceneMarker; moved: bool
     case 'volume':
       notes.push({ text: 'Invisible in the game: Spike bumps into it, but nothing is drawn.' });
       if (m.label === 'Floor') notes.push({ text: 'This is the floor of your fresh level. Without it Spike falls.' });
+      break;
+    case 'bar':
+      if (!isBar(m)) break;
+      notes.push({ text: 'Spike jumps at it to hang on, climbs along it with the stick, and jumps off with R1.' });
+      if (!m.addId) notes.push({ text: 'One of the game’s own. It is the line he holds on to; the pipe or beam you see there is a scenery piece of its own.' });
+      else if (m.bar.look === 'hidden') notes.push({ text: 'Invisible in the game: lay it along a beam, a pipe or a rope that is already there.' });
+      notes.push(...barNotes(m, pos));
       break;
     case 'object':
       if (m.route) notes.push({ text: 'Follows the purple route, which moves along with it. Keep the route clear of walls.' });
@@ -279,6 +314,7 @@ function SelectionNotes({ marker: m, moved }: { marker: SceneMarker; moved: bool
   if (m.motion?.how === 'fall') notes.push({ text: 'The see-through picture shows how it falls. In the game it lies down on the first ground below.' });
   notes.push({ text: m.sky ? 'Pick another one under Sky & Ground.' : 'Drag it in the level to move it (hold Shift for up and down), or type a position.' });
   if (m.kind === 'volume' && m.addId) notes.push({ text: 'Drag the yellow handles to change its size.' });
+  if (m.bar && m.addId) notes.push({ text: 'Drag a yellow handle to make it longer or shorter; R turns it.' });
   return <>{notes.map((n) => <div key={n.text} className={`note ${n.warn ? 'warn' : ''}`}>{n.text}{n.experimental && <span className="experimental">Experimental</span>}</div>)}</>;
 }
 
@@ -521,19 +557,52 @@ const BOX_CARDS: { surface: SurfaceName; label: string; color: string; tip: stri
   { surface: 'pit', label: 'Pit box', color: '#9b1020', tip: 'Touching it costs a life and puts Spike back at the start of the room.' },
 ];
 
+const BAR_NAMES: Record<BarLook, string> = { steel: 'Steel bar', wood: 'Wooden bar', bamboo: 'Bamboo bar', stripes: 'Striped bar', hidden: 'Invisible bar' };
+const BAR_WAYS = ['Along X', 'Between X and Z', 'Along Z', 'Between Z and −X'];
+
 /** Invisible collision boxes for building floors, walls and steps. */
 function BuildingBlocks() {
   const areaId = useEditor((s) => s.areaId);
   if (areaId === null) return <PickRoom />;
   return (
     <>
+      <div className="asset-cat">Boxes</div>
       {BOX_CARDS.map((c) => (
         <Card key={c.surface} place={{ box: c.surface }} title={c.tip}>
           <span className="box-icon" style={{ background: c.color }} />
           <span className="asset-name">{c.label}</span>
         </Card>
       ))}
-      <div className="asset-soon wide">Boxes are invisible in the game. Use them for floors, walls and steps, or to make scenery firm. Drag the yellow handles of a selected box to change its size.</div>
+      <div className="asset-cat">Bars</div>
+      {BAR_LOOKS.map((look) => (
+        <Card key={look} className="piece" place={{ bar: look }} title={`${look === 'hidden' ? 'Lay it along a beam or a pipe that is already there.' : 'Spike hangs from it and climbs along it.'}`}>
+          {look === 'hidden' ? <span className="box-icon bar-icon" /> : <BarPicture look={look} />}
+          <span className="asset-name">{BAR_NAMES[look]}</span>
+        </Card>
+      ))}
+      <div className="asset-soon wide">Boxes are invisible in the game: use them for floors, walls and steps, or to make scenery firm. Spike jumps at a bar to hang on and climbs along it. Yellow handles change the size of a selected box or bar.</div>
+    </>
+  );
+}
+
+function BarPicture({ look }: { look: BarLook }) {
+  const picture = useModelThumb(barSample(look));
+  return picture ? <img src={picture} alt="" draggable={false} /> : <span className="no-picture">━</span>;
+}
+
+function BarFields({ id, bar }: { id: string; bar: NonNullable<SceneMarker['bar']> }) {
+  const set = useEditor((s) => s.setBar);
+  return (
+    <>
+      <div className="prop"><span className="prop-label">Length</span><NumberField label="Length" step={64} min={BAR_LENGTH[0]} max={BAR_LENGTH[1]} value={bar.length} onCommit={(length) => set(id, { length })} /></div>
+      <div className="prop">
+        <span className="prop-label">Direction</span>
+        <select className="chip" aria-label="Direction" value={bar.turn & 3} onChange={(e) => set(id, { turn: Number(e.target.value) }, 'Rotate bar')}>{BAR_WAYS.map((name, k) => <option key={k} value={k}>{name}</option>)}</select>
+      </div>
+      <div className="prop">
+        <span className="prop-label">Look</span>
+        <select className="chip" aria-label="Look" value={bar.look} onChange={(e) => set(id, { look: e.target.value as BarLook })}>{BAR_LOOKS.map((l) => <option key={l} value={l}>{BAR_NAMES[l].replace(/ bar$/, '')}</option>)}</select>
+      </div>
     </>
   );
 }

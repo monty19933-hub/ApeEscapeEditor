@@ -31,6 +31,7 @@ To play what you build you need an emulator such as [DuckStation](https://www.du
 * **Write your own hints** for the talking robots, and see each page in the game's own letters first.
 * **Use things from other levels:** scenery, skies, grounds and many enemies.
 * **Let things move:** lifts, ferries, wheels, platforms that fall, and blocks to push. A see-through picture shows the movement while you set it up.
+* **Bars to hang from:** poles of steel, wood or bamboo that Spike grabs with a jump and climbs along, still or moving.
 * **Make a level from nothing,** with collision boxes, slippery ground, pits and platforms.
 * **Randomizer:** mixes monkeys, colours, weapons, pickups, enemies, skies and the order of the levels, for the whole game or one level. A short code brings the same mix back.
 * **Put the levels in another order** by dragging them. Spike still learns each gadget before he needs it.

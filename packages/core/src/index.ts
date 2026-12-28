@@ -39,6 +39,7 @@ export * from './project/importAssets.js';
 export * from './game/monkeyPaths.js';
 export * from './game/footing.js';
 export * from './game/motion.js';
+export * from './game/bars.js';
 export * from './project/mixCode.js';
 export * from './project/randomize.js';
 export * from './project/repaint.js';

@@ -47,7 +47,7 @@ Turn the view so that you see the spot beside the highest step. Drop **Piece 37*
 The rock is only scenery so far: Spike would walk through it. There are two ways to change that.
 
 - **Quick:** tick **Solid (Spike can stand on it)**. The piece gets one box around it. This is right for plain shapes, such as the palm trunks and the cliff below.
-- **Exact:** for a shape with a corner cut out, like this rock, use **Collision Boxes**. Choose **Grid 256**, drop a **Solid box** beside the rock, pull the yellow handles on its sides and top until it is as large as one arm of the rock, and push it in. Boxes keep their height while you drag them, so they go into things instead of climbing on top. Do the same for the other arm.
+- **Exact:** for a shape with a corner cut out, like this rock, open **Boxes & Bars**. Choose **Grid 256**, drop a **Solid box** beside the rock, pull the yellow handles on its sides and top until it is as large as one arm of the rock, and push it in. Boxes keep their height while you drag them, so they go into things instead of climbing on top. Do the same for the other arm.
 
 Boxes are orange in the editor and invisible in the game.
 
@@ -125,7 +125,7 @@ What to know:
 
 - **Not every enemy can move everywhere.** Many need a program that the game only loads in their own levels. The list only offers those that work in the room you are in.
 - **There is a limit.** The panel on the right shows how much space the level and its textures use. If something does not fit, the editor says so before building.
-- Water and lava stand still on a piece from another level.
+- Water and lava go on flowing on a piece from another level. Only in a room that is nearly full they may stand still.
 - Original rooms that are nearly full take less than others: from a few pieces up. Cleared rooms have plenty of space.
 
 ## 14. Or roll the dice
@@ -137,6 +137,8 @@ What to know:
 1. Tick what should be mixed, and choose the whole game, this level or this room.
 2. Press **Mix!**, then **Build & Play**.
 3. The eight letters and digits are the **code** of the mix. Give them to a friend: the same code, typed in, always makes the same mix.
+
+Spike gets a moment to look around when he arrives in a room: near its starts there are no monkeys with guns or missiles, and those that are there attack little.
 
 What to know:
 
@@ -234,8 +236,14 @@ Built and played ([film](https://github.com/monty19933-hub/ApeEscapeEditor/relea
 
 ![Lift, ferry, falling platforms, wheel and a block to push, in the game](images/game-moving.jpg)
 
+**Bars to hang from.** Under **Boxes & Bars** there are poles in steel, wood and bamboo, one with stripes, and one that only you see, to lay along a pipe or a branch. Drop one: it hangs at a height that Spike reaches with a jump. Pull its ends to make it longer, and press **Rotate** for the other directions, slanting ones too. Spike grabs it when he jumps past, climbs along with the stick, and jumps off with R1. A bar can move along a path or in a circle and takes him along.
+
+![Bars in the editor and in the game](images/18-bars.jpg)
+
 What to know:
 
+- The panel on the right says whether one jump is enough for a bar, whether it takes a double jump, or whether it hangs too low or too high.
+- Walls stop Spike on a bar, so keep its way clear.
 - The platforms of the original levels can be changed the same way. **Original movement** brings the game's own back.
 - **Falls** and **Can be pushed** are only offered for things that can do it: those whose collision is a single box.
 - A lift can come down on Spike. Put it on level ground and use a flat piece (at most 128 thick): then he ends up on top. A thick one, or one that sinks into a slope, can crush him against a wall.

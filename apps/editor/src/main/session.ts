@@ -1,7 +1,7 @@
 /** An open game image: read-only access to the original disc via @aee/core. */
 import { createHash } from 'node:crypto';
 import {
-  BinImage, Hed, LEVEL_ORDER, isGameEdit, TITLE_MAX, TITLE_MEMBERS, hasTitle, readTitles, titleOf, titleStage, ITEM_TYPES, LandMaker, WORLDS, canRecolour, canRemake, coloursOf, recolouredOf, isParked, landOf, readLandCode, Mixer, readMixCode, LEVEL_MAX_BYTES, MAX_ITEMS_PER_AREA, MAX_OBJECTS_PER_AREA, OBJECT_TYPES, copyBehaviour, isSpawnedType, isSpecterLand, objectType, MAX_MONKEYS_PER_AREA, MONKEY_DESC_MAX, MONKEY_NAME_MAX, MONKEY_CLOTHES, MonkeyClothes, MonkeyGear, monkeyDress, usualGear, usualTemper, TEMPER_RANGE, MAGIC_TIM, PsxExe, STAGE_NAMES, Vram,
+  BinImage, Hed, barOf, LEVEL_ORDER, isGameEdit, TITLE_MAX, TITLE_MEMBERS, hasTitle, readTitles, titleOf, titleStage, ITEM_TYPES, LandMaker, WORLDS, canRecolour, canRemake, coloursOf, recolouredOf, isParked, landOf, readLandCode, Mixer, readMixCode, LEVEL_MAX_BYTES, MAX_ITEMS_PER_AREA, MAX_OBJECTS_PER_AREA, OBJECT_TYPES, copyBehaviour, isSpawnedType, isSpecterLand, objectType, MAX_MONKEYS_PER_AREA, MONKEY_DESC_MAX, MONKEY_NAME_MAX, MONKEY_CLOTHES, MonkeyClothes, MonkeyGear, monkeyDress, usualGear, usualTemper, TEMPER_RANGE, MAGIC_TIM, PsxExe, STAGE_NAMES, Vram,
   ALWAYS_LOADED_MEMBER, SMALL_MODELS_MEMBER, MONKEY_FACING, MONKEY_PICTURES_MEMBER, applyLevelEdits, isJake, monkeyMesh, parseMonkeyExtras, parsePickupModels, pickupMesh, robotMesh, applyTextureOverrides, objectMesh, objectStand, canImportModel, groundLooks, objectBarrier, objectKinds, skyPieces, spikeMesh, uploadedVram, binFromCue, buildLevelMesh, collisionBatches, compileLevel, TERRAIN_TPAGE, encodePng, findFile, fingerprint, freshLevelEdits, itemType, parseLevel, parsePack, readAreas, readIso, roomName, roomUsage, sectionsEnd,
   HINT_ROBOTS, HINT_TEXT_BYTES, HINT_TEXT_MEMBER, MAX_HINTS_PER_AREA, decodeHintText, hintFontAtlas, readHandlers, readRobotModels, ROBOT_MODEL_ROOMS,
   asInGame, canBecome, pieceMotion,
@@ -519,6 +519,14 @@ function markers(areaId: number, L: Level, areas: AreaEntry[], hintText: (n: num
         id: `hint-${i}`, kind: 'hint', target: { kind: 'volume', index: i }, label: 'Hint robot', pos: v.pos,
         hint: { robot: HINT_ROBOTS[hint.kind] ?? 'hint', angle: hint.angle, pages: hint.kind === 2 ? [] : hintText(hint.text) },
         props: {}, advanced: { 'Text number': hint.text, Angle: hint.angle, Volume: i + 1 },
+      });
+      return;
+    }
+    const bar = v.instance < 0 && !(v.flags & 0x8000) ? barOf(v) : undefined;
+    if (bar) {
+      out.push({
+        id: `volume-${i}`, kind: 'bar', target: { kind: 'volume', index: i }, label: 'Bar to hang from', pos: v.pos, bar: { ...bar, fromEnd: true },
+        props: {}, advanced: { Volume: i + 1, 'File offset': hex(v.offset, 4) },
       });
       return;
     }

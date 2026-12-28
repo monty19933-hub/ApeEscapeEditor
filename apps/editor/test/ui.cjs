@@ -11,10 +11,10 @@ const os = require('node:os');
 const path = require('node:path');
 
 const part = process.argv.at(-1);
-if (!['editing', 'rooms', 'dragging', 'models', 'mixing', 'ordering', 'random', 'drawing', 'colours', 'moving', 'projects'].includes(part)) {
+if (!['editing', 'rooms', 'dragging', 'models', 'mixing', 'ordering', 'random', 'drawing', 'colours', 'moving', 'bars', 'projects'].includes(part)) {
   // Run every part in its own editor, side by side.
   const { spawn } = require('node:child_process');
-  const parts = ['editing', 'rooms', 'dragging', 'models', 'mixing', 'ordering', 'random', 'drawing', 'colours', 'moving', 'projects'].map((p) => new Promise((done) => {
+  const parts = ['editing', 'rooms', 'dragging', 'models', 'mixing', 'ordering', 'random', 'drawing', 'colours', 'moving', 'bars', 'projects'].map((p) => new Promise((done) => {
     const c = spawn(process.execPath, [__filename, p], { env: process.env });
     let out = '';
     c.stdout.on('data', (d) => { out += d; });
@@ -406,6 +406,15 @@ const PARTS = {
   await js(`S().undo()`);
   await room(2);
   await until('all models of the room', `!(${missing}).length`);
+
+  console.log('Pickups turn');
+  const chips = await js(`return __markers().filter(m=>m.itemType!==undefined).slice(0,2).map(m=>m.id)`);
+  const turns = () => js(`await new Promise(requestAnimationFrame);return [performance.now(),...${JSON.stringify(chips)}.map(id=>window.__viewport.turn(id))]`);
+  const t0 = await turns();
+  await sleep(700);
+  const t1 = await turns(), went = [1, 2].map((i) => (((t0[i] - t1[i]) % 360) + 360) % 360), due = ((t1[0] - t0[0]) / 1000) * 168.75;
+  check('as fast as in the game, each from its own start', went.every((w) => Math.abs(w - due) < 15) && t0[1] !== t0[2], JSON.stringify([t0, t1, went, due]));
+  check('monkeys do not', await js(`return window.__viewport.turn('monkey-0-0')===window.__viewport.turn('monkey-0-0')&&window.__viewport.turn('monkey-0-0')!==null`));
 
   console.log('Ways in and out');
   check('Spike stands where the level begins, and see-through where he comes back', await js(`const a=S().scene.markers.filter(m=>m.kind==='start');return a.every(m=>m.look==='spike')&&!a[0].alternative&&a[1].alternative&&S().models['2:spike'].length>0`));
@@ -1379,6 +1388,101 @@ const PARTS = {
   check('movements are saved', savedEdits().some((x) => x.from === 3 && same(x.motion, raft.own)), savedEdits());
   const r = await js(`return window.aee.build()`);
   check('the game builds', r.ok, r);
+  },
+  async bars() {
+  const at = async (p) => { const q = await js(`return window.__viewport.project(${JSON.stringify(p)})`); return { x: Math.round(q.x), y: Math.round(q.y) }; };
+  const steps = () => js(`return S().undoStack.length`);
+  const last = () => js(`return Object.values(S().edits).filter(e=>e.type==='add'&&e.kind==='bar').at(-1)`);
+  const text = (sel) => js(`return document.querySelector('${sel}')?.textContent ?? ''`);
+  const pick = (label, v) => js(`const s=document.querySelector('select[aria-label="${label}"]');if(!s)return false;Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s,'${v}');s.dispatchEvent(new Event('change',{bubbles:true}));await new Promise(r=>setTimeout(r,120));return true`);
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  await room(1);
+  await js(`await S().freshLevel();S().select(null);window.__viewport.look([0,-5200,-5200],[0,-1536,0])`);
+  await js(`S().setAssetTab('boxes')`);
+  await sleep(700);
+
+  console.log('A bar from the library');
+  const cards = await js(`return [...document.querySelectorAll('.asset-card')].map(b=>b.textContent.trim())`);
+  check('four kinds of boxes and five of bars', cards.length === 9, cards);
+  const c = await js(`const b=[...document.querySelectorAll('.asset-card')].find(b=>b.textContent.includes('Steel'));b.scrollIntoView({block:'nearest'});const r=b.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}`);
+  let to = await at([0, -1536, 0]), n = await steps();
+  await shot('bars-library');
+  await drag(c.x, c.y, to.x, to.y);
+  let e = await last();
+  check('it hangs above where it is dropped, in reach of a jump', e?.look === 'steel' && e.length === 1024 && e.turn === 0 && e.pos[1] === -1536 - 448 && Math.abs(e.pos[0]) < 200 && Math.abs(e.pos[2]) < 200, e);
+  check('…as one step', (await steps()) === n + 1);
+  await sleep(300);
+  check('it says that one jump is enough', /448 above the ground: one jump is enough/.test(await text('.panel.right')), await text('.panel.right'));
+  await shot('bar-selected');
+
+  console.log('Its size and place');
+  const right = (b) => [b.pos[0] + b.length / 2, b.pos[1], b.pos[2]], left = (b) => [b.pos[0] - b.length / 2, b.pos[1], b.pos[2]];
+  let from = await at(right(e));
+  to = await at([right(e)[0] + 900, e.pos[1], e.pos[2]]);
+  n = await steps();
+  await drag(from.x, from.y, to.x, to.y);
+  const long = await last();
+  check('the handle at its end makes it longer', long.length > e.length + 500 && Math.abs(left(long)[0] - left(e)[0]) <= 1 && long.pos[1] === e.pos[1] && long.pos[2] === e.pos[2], { e, long });
+  check('…in one step', (await steps()) === n + 1);
+  from = await at([long.pos[0] + 100, long.pos[1], long.pos[2]]); to = await at([long.pos[0] + 100, long.pos[1], long.pos[2] + 1000]);
+  await drag(from.x, from.y, to.x, to.y);
+  const moved = await last();
+  check('the bar itself is dragged, at its height', Math.abs(moved.pos[2] - long.pos[2] - 1000) < 250 && moved.pos[1] === long.pos[1] && moved.length === long.length, { long, moved });
+  await js(`S().turnSelection()`);
+  await sleep(300);
+  check('R turns it by half a quarter', (await last()).turn === 1);
+  await shot('bar-diagonal');
+  await js(`S().setBar('${e.id}',{length:99999})`);
+  check('it is never longer than the game can do', (await last()).length === 8192, await last());
+  await js(`for(let i=0;i<4;i++)S().undo()`);
+  check('undo goes back to the first bar', same(await last(), e), await last());
+
+  console.log('Its look and its way');
+  await js(`S().select('bar-new-${e.id}')`);
+  await sleep(150);
+  check('the look can be chosen', (await pick('Look', 'stripes')) && (await last()).look === 'stripes', await last());
+  check('the direction too', (await pick('Direction', '2')) && (await last()).turn === 2, await last());
+  await pick('Movement', 'path');
+  e = await last();
+  check('it can move, and then always does', e.motion?.how === 'path' && (e.motion.start ?? 'always') === 'always', e.motion);
+  check('what the game cannot do with bars is not offered', !(await js(`return !!document.querySelector('.movement select[aria-label="Starts"]')`)) && same(await js(`return [...document.querySelectorAll('.movement select[aria-label="Movement"] option')].map(o=>o.value)`), ['still', 'path', 'circle']), await js(`return [...document.querySelectorAll('.movement select')].map(s=>s.getAttribute('aria-label')+':'+[...s.options].map(o=>o.value))`));
+  await js(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Dismiss')?.click();const v=window.__viewport.view();window.__back=v;window.__viewport.look([1500,-3000,-1700],[0,-2050,150])`);
+  await sleep(700);
+  await shot('bar-moving');
+  await js(`window.__viewport.look(window.__back.from,window.__back.at)`);
+  await sleep(200);
+  await js(`S().duplicateSelection()`);
+  const twin = await last();
+  check('a copy has the same look and way', twin.id !== e.id && twin.look === 'stripes' && twin.turn === 2 && same(twin.motion, e.motion) && !same(twin.pos, e.pos), twin);
+  await js(`S().deleteSelection()`);
+  check('it can be deleted', (await last()).id === e.id);
+  await js(`S().select('bar-new-${e.id}')`);
+  await js(`S().setBar('${e.id}',{});const p=S().edits['add:1:bar:${e.id}'].pos;S().moveMarker(window.__markers().find(m=>m.addId==='${e.id}'),[p[0],p[1]+300,p[2]])`);
+  await sleep(200);
+  check('it warns when it hangs too low', /Too low/.test(await text('.panel.right')), await text('.panel.right'));
+  await js(`S().undo()`);
+  await js(`S().addBar([1500,-1984,1500],{length:2000,turn:3,look:'hidden'})`);
+  await sleep(1200);
+  await shot('bar-hidden');
+  check('bars are saved', savedEdits().filter((x) => x.kind === 'bar').length === 2, savedEdits().filter((x) => x.kind === 'bar'));
+  let r = await js(`return window.aee.build()`);
+  check('the game builds', r.ok, r);
+
+  console.log('The bars of the game');
+  await room(0x5a);
+  check('they are known as bars', (await js(`return window.__markers().filter(m=>m.kind==='bar').length`)) === 2);
+  await js(`const m=window.__markers().find(m=>m.kind==='bar');S().select(m.id)`);
+  await sleep(300);
+  check('and explained', /One of the game’s own/.test(await text('.panel.right')), await text('.panel.right'));
+  await shot('bar-original');
+  n = await js(`return Object.keys(S().edits).length`);
+  await js(`S().duplicateSelection()`);
+  e = await last();
+  check('a copy of one can be seen', e.area === 0x5a && e.look === 'steel' && e.length === 1920, e);
+  await js(`S().undo();const m=window.__markers().find(m=>m.kind==='bar');S().select(m.id);S().deleteSelection()`);
+  check('one can be taken away', (await js(`return window.__markers().filter(m=>m.kind==='bar').length`)) === 1 && (await js(`return Object.keys(S().edits).length`)) === n + 1);
+  r = await js(`return window.aee.build()`);
+  check('this builds too', r.ok, r);
   },
   async projects() {
   console.log('Textures');

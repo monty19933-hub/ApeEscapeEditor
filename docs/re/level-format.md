@@ -101,7 +101,7 @@ The drawer works on blocks of 2 × 2 cells and finds their middles right only if
 | +0x10 | u16 | vertex array, word offset | C |
 | +0x12 | u16 | vertex count | C |
 | +0x14 | u16 | polygon stream, word offset | C |
-| +0x16 | u16 | unknown | – |
+| +0x16 | u16 | number of 32-bit words of all polygons together: 7 for each with a texture, 4 for each without. +0x0C is always +0x14 + this + 1 (all 8,342 models of the rooms) | C |
 | +0x18 | n × u32 | colours (RGB + pad) | C |
 
 **Half-transparent polygons** — C (bits), G (picture). Bit 1 of the GPU code makes a polygon half transparent, bits 5–6 of its texture page say how: 0 = half and half (about 1,800 polygons in the rooms), 1 = added (about 8,400: water, light, ice), 2 = subtracted (20 in room 0x01, and 96 in the sky of 0x02), 3 = a quarter added (384, all in room 0x18). With a texture only the texels whose top bit is set are see-through; the others stay solid, also inside the same polygon. 70 such polygons have no texture. The editor draws each such polygon twice, once with its glass texels and once with the solid ones (`levelMesh.ts`, `decodePage`).
@@ -114,7 +114,7 @@ Vertex = `s16 x,y,z,pad` (8 bytes). With bit21 set there are `frames × nv` vert
 
 | Off | Untextured (0x10 B) | Textured (0x1C B) |
 |---|---|---|
-| +0x00 | u24 flags (usually `0x000700`/`0x010700`, H) + u8 GPU code (bit0 raw texture, bit1 semi-transparent) | same |
+| +0x00 | u24 flags (usually `0x000700`/`0x010700`, H; without texture `0x010400` in 2,259 polygons of code `0x38` and `0x000400` in 417) + u8 GPU code (bit0 raw texture, bit1 semi-transparent) | same |
 | +0x04 | u16 v0,v1,v2,v3 (v3 unused for triangles) | same |
 | +0x0C | u8 colour idx ×4 | u8 u0,v0, u16 CLUT |
 | +0x10 | – | u8 u1,v1, u16 tpage |
@@ -141,7 +141,7 @@ Render types seen: 0 = static mesh. 4 and 5 = sky dome/backdrop at the origin (`
 |---|---|---|---|
 | 0x08 | `0x80043380` | – | ptr C |
 | 0x10 / 0x11 | `0x8007163C` / `0x80071694` → `0x80015AC0` | models of the talking hint robots / the cookie robot, bound to `0x800BBC54` / `0x800BBCC4` (§7.3) | C |
-| 0x20 | `0x800690E8` | list of VRAM rectangles the game keeps copying: moving textures such as lava and water (`formats/textureMoves.ts`). Both rectangles must stay as they are | C |
+| 0x20 | `0x800690E8` | list of VRAM rectangles the game keeps copying: moving textures such as lava and water. Layout and rules: [import.md §1.1](import.md) | C |
 | 0x30–0x32 | `0x8009B7C8/E4/F0` | – | ptr C |
 | 0x40 / 0x41 | `0x8009B3CC(ptr,1/2)` | sets bit 1 or 2 in `0x800F5120` | C |
 

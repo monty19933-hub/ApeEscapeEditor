@@ -1,4 +1,5 @@
 /** Types shared by the main process, preload bridge and renderer. */
+import type { BarLook } from '@aee/core/src/game/bars';
 import type { Motion, OwnMotion } from '@aee/core/src/game/motion';
 export type { Motion, OwnMotion };
 
@@ -106,7 +107,7 @@ export type MonkeyModelId = `monkey${number}` | `monkey${number}/${MonkeyClothes
 /** What a model shows: an object type, a monkey, a type of pickup or a kind of hint robot. */
 export type ModelId = number | 'spike' | MonkeyModelId | `pickup${number}` | `robot-${HintRobotKind}`;
 
-export type MarkerKind = 'start' | 'exit' | 'item' | 'object' | 'monkey' | 'geometry' | 'volume' | 'hint';
+export type MarkerKind = 'start' | 'exit' | 'item' | 'object' | 'monkey' | 'geometry' | 'volume' | 'hint' | 'bar';
 
 export type EditTargetKind = 'item' | 'object' | 'start' | 'exit' | 'instance' | 'monkeyNode' | 'volume';
 
@@ -122,6 +123,20 @@ export interface AddVolumeEdit {
   size: Vec3;
   surface: SurfaceName;
   /** How it moves by itself. */
+  motion?: Motion;
+}
+
+/** Add a bar to hang from and climb along: pos = middle of the line Spike's hands hold, `turn` in eighths (0 = along x). */
+export interface AddBarEdit {
+  type: 'add';
+  area: number;
+  kind: 'bar';
+  id: string;
+  pos: Vec3;
+  length: number;
+  turn: number;
+  look: BarLook;
+  /** Along a path or in a circle, always by itself. */
   motion?: Motion;
 }
 
@@ -328,7 +343,7 @@ export interface LandEdit {
 }
 
 /** `mix`: made by the randomizer from this code, `made`: part of a random level with this code; both only until it is changed by hand. */
-export type LevelEdit = (PositionEdit | AddItemEdit | AddMonkeyEdit | AddObjectEdit | AddSceneryEdit | AddVolumeEdit | AddHintEdit | HintEdit | MonkeyEdit | MotionEdit | RemoveEdit | StageEdit | OrderEdit | TerrainEdit | LookEdit | LandEdit) & { mix?: string; made?: string };
+export type LevelEdit = (PositionEdit | AddItemEdit | AddMonkeyEdit | AddObjectEdit | AddSceneryEdit | AddVolumeEdit | AddBarEdit | AddHintEdit | HintEdit | MonkeyEdit | MotionEdit | RemoveEdit | StageEdit | OrderEdit | TerrainEdit | LookEdit | LandEdit) & { mix?: string; made?: string };
 
 /** What the randomizer made of some rooms. */
 export interface MixResult {
@@ -416,6 +431,9 @@ export interface BuildOutcome {
   cancelled?: boolean;
 }
 
+/** `fromEnd`: its position is one end, as in the game's own ones, instead of its middle. */
+export interface BarInfo { length: number; turn: number; look: BarLook; fromEnd?: boolean }
+
 export interface SceneMarker extends PieceMoves {
   id: string;
   kind: MarkerKind;
@@ -446,6 +464,8 @@ export interface SceneMarker extends PieceMoves {
   /** Collision boxes: [half x, height, half z]. */
   size?: Vec3;
   surface?: SurfaceName;
+  /** Bars to hang from. */
+  bar?: BarInfo;
   /** Scenery: the model is the sky backdrop. */
   sky?: boolean;
   /** Monkey index (spawn row) for monkey markers of the original level. */
@@ -493,7 +513,7 @@ export interface AreaScene {
 export type MenuCommand =
   | 'open-game' | 'new-project' | 'open-project' | 'undo' | 'redo' | 'duplicate' | 'delete' | 'focus'
   | 'advanced-on' | 'advanced-off' | 'build' | 'build-and-play' | 'fresh-level' | 'level-order' | 'randomizer' | 'random-level' | 'random-game'
-  | 'add:monkey' | 'add:hint' | `add:item:${number}` | `add:box:${SurfaceName}`;
+  | 'add:monkey' | 'add:hint' | 'add:bar' | `add:item:${number}` | `add:box:${SurfaceName}`;
 
 export interface EditorApi {
   openGameDialog(): Promise<string | null>;

@@ -5,7 +5,9 @@
  * verified in the emulator before the UI exposes it as finished.
  */
 import { homeAt, turnShape } from '../formats/collision.js';
-import { Movers, type Motion, type MovingPart } from '../game/motion.js';
+import { Movers, wayOf, type Motion, type MovingPart } from '../game/motion.js';
+import { BAR_KIND, BAR_SHAPE, type BarLook, barEnds, barProblem, barShape, barSpan } from '../game/bars.js';
+import { barModel } from './barModel.js';
 import { encodeGameText } from '../formats/gameText.js';
 import { HintPage, HintTexts } from '../formats/hintText.js';
 import { Exit, HINT_RECORD_TYPE, isSkyType, Level, parseLevel, TURNED_RENDER_TYPE, Terrain, Vec3, rotate, turnedPoint } from '../formats/level.js';
@@ -19,6 +21,7 @@ import { fillOtherPlaces } from '../land/paths.js';
 import { copyBehaviour, isSpawnedType, objectType } from '../game/objectTypes.js';
 import { AssetRoom, GroundLook, ImportedObject, Imports, TextureUse, LIBRARY_REACH, groundLooks, modelExtent, skyPieces } from './importAssets.js';
 import { recoloured } from './repaint.js';
+import { MOVES_RECORDS, MOVES_TYPE, MOVE_SIZE, textureMoves } from '../formats/textureMoves.js';
 
 export type EditTargetKind = 'item' | 'object' | 'start' | 'exit' | 'instance' | 'monkeyNode' | 'volume';
 
@@ -139,6 +142,21 @@ export interface AddVolumeEdit {
   motion?: Motion;
 }
 
+/** Add a bar to hang from and climb along (game/bars.ts). `pos` is the middle of the line Spike's hands hold. */
+export interface AddBarEdit {
+  type: 'add';
+  area: number;
+  kind: 'bar';
+  id: string;
+  pos: Vec3;
+  length: number;
+  /** Eighths of a turn; 0 = along x. */
+  turn: number;
+  look: BarLook;
+  /** Along a path or in a circle, always by itself. */
+  motion?: Motion;
+}
+
 /** Let an original scenery piece with a solid part of its own move in another way, or stand still. */
 export interface MotionEdit {
   type: 'motion';
@@ -230,7 +248,7 @@ export interface LookEdit {
  * `mix`: made by the randomizer (project/randomize.ts) from this code, so the next mix may replace it.
  * `made`: part of a random level (land/generate.ts) with this code.
  */
-export type LevelEdit = (LandEdit | LookEdit | PositionEdit | AddItemEdit | AddMonkeyEdit | AddObjectEdit | AddSceneryEdit | AddVolumeEdit | AddHintEdit | HintEdit | MonkeyEdit | MotionEdit | RemoveEdit | StageEdit | OrderEdit | TerrainEdit) & { mix?: string; made?: string };
+export type LevelEdit = (LandEdit | LookEdit | PositionEdit | AddItemEdit | AddMonkeyEdit | AddObjectEdit | AddSceneryEdit | AddVolumeEdit | AddBarEdit | AddHintEdit | HintEdit | MonkeyEdit | MotionEdit | RemoveEdit | StageEdit | OrderEdit | TerrainEdit) & { mix?: string; made?: string };
 
 export interface EditsFile {
   format: 1;
@@ -495,8 +513,8 @@ function compileIn(original: Uint8Array, level: Level, edits: LevelEdit[], ctx: 
     // Flag 0x8000 = not a collider: skipped by the ground query and wall code (§5.4).
     const fv = new DataView(out.buffer, out.byteOffset, out.byteLength);
     fv.setUint16(vol.offset + 0x18, fv.getUint16(vol.offset + 0x18, true) | 0x8000, true);
-    if (vol.kind === 9 || level.hints.some((h) => h.volume === r.index)) {
-      // Trigger zones (water, pits) act by position, and hint robots stand on theirs: park them outside the map.
+    if (vol.kind === 9 || vol.kind === BAR_KIND || level.hints.some((h) => h.volume === r.index)) {
+      // Trigger zones (water, pits) and bars act by position, and hint robots stand on theirs: park them outside the map.
       for (let k = 0; k < 3; k++) {
         fv.setInt16(vol.offset + k * 2, hiddenPos(r.index)[k], true);
         fv.setInt16(vol.offset + 0x24 + k * 2, hiddenPos(r.index)[k], true);
@@ -505,6 +523,7 @@ function compileIn(original: Uint8Array, level: Level, edits: LevelEdit[], ctx: 
   }
   const sceneryAdds = edits.filter((e): e is AddSceneryEdit => e.type === 'add' && e.kind === 'scenery');
   const volumeAdds = edits.filter((e): e is AddVolumeEdit => e.type === 'add' && e.kind === 'volume');
+  const barAdds = edits.filter((e): e is AddBarEdit => e.type === 'add' && e.kind === 'bar');
   const hintAdds = edits.filter((e): e is AddHintEdit => e.type === 'add' && e.kind === 'hint');
   const goneVolumes = new Set(volumeRemoves.map((r) => r.index));
   const robots = level.hints.filter((h) => !goneVolumes.has(h.volume)).length + hintAdds.length;
@@ -517,9 +536,11 @@ function compileIn(original: Uint8Array, level: Level, edits: LevelEdit[], ctx: 
     if (!parts.length) throw new Error(`Scenery piece ${e.index + 1} is part of the level's fixed walls and cannot move. A copy of it can.`);
     movers.move(parts, e.motion);
   }
-  if (sceneryAdds.length || volumeAdds.length || hintAdds.length || movers.nodes.length || movers.events.length) {
+  // Room for models of our own, when nothing comes from other rooms.
+  const space: FreedSpace | undefined = imports?.space ?? (barAdds.length ? { ...(on ? { ranges: [], numbers: on.numbers } : freeModels(out, level, unusedModels(level, edits))), behind: 0, gap } : undefined);
+  if (sceneryAdds.length || volumeAdds.length || barAdds.length || hintAdds.length || movers.nodes.length || movers.events.length) {
     const gridCleared = edits.some((e) => e.type === 'terrain' && e.clearGrid);
-    out = addScenery(out, level, sceneryAdds, tail, hintAdds.map((h) => boxVolume({ ...h, size: HINT_BOX, surface: 'solid' })), volumeAdds, gridCleared, movers, imports);
+    out = addScenery(out, level, sceneryAdds, tail, hintAdds.map((h) => boxVolume({ ...h, size: HINT_BOX, surface: 'solid' })), volumeAdds, gridCleared, movers, imports, { adds: barAdds, space });
   }
   const look = edits.find((e): e is LookEdit => e.type === 'look');
   if (look?.sky !== undefined && imports) out = replaceSky(out, level, imports, imports.room(look.sky), tail);
@@ -534,7 +555,24 @@ function compileIn(original: Uint8Array, level: Level, edits: LevelEdit[], ctx: 
     });
     out = addRobotModels(out, level, [...kinds, ...hintAdds.map((h) => HINT_ROBOTS.indexOf(h.robot))], ctx, tail);
   }
-  return { bytes: out, end: tail.end, handlerList, ...(imports ? { pack: imports.set.newPack, textures: imports.set.use, space: imports.space } : {}) };
+  // Last of all, so that nothing else misses this space: without its entries the water stands still.
+  if (imports?.set.moves.length) out = addTextureMoves(out, level, imports.set.moves, tail);
+  return { bytes: out, end: tail.end, handlerList, ...(imports ? { pack: imports.set.newPack, textures: imports.set.use } : {}), ...(space ? { space } : {}) };
+}
+
+/** Add entries to the list of textures that the game moves around while the room is played. */
+function addTextureMoves(bytes: Uint8Array, level: Level, entries: Uint8Array[], tail: Tail): Uint8Array {
+  const s4 = level.sections[3].offset, read = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength), v = read(bytes);
+  const slots = Array.from({ length: 8 }, (_, i) => s4 + MOVES_RECORDS + i * 4), word = (at: number) => v.getUint32(at, true);
+  const slot = slots.find((at) => (word(at) & 0xff) === MOVES_TYPE) ?? slots.find((at) => !word(at));
+  if (slot === undefined) return bytes;
+  const all = [...textureMoves({ ...level, bytes }).map((m) => bytes.slice(m.offset, m.offset + MOVE_SIZE)), ...entries];
+  const list = new Uint8Array(all.length * MOVE_SIZE + 4);
+  all.forEach((e, i) => list.set(e, i * MOVE_SIZE));
+  let placed: { bytes: Uint8Array; offset: number };
+  try { placed = appendData(bytes, tail, list, s4); } catch { return bytes; }
+  read(placed.bytes).setUint32(slot, ((((placed.offset - s4) / 4) << 8) | MOVES_TYPE) >>> 0, true);
+  return placed.bytes;
 }
 
 /** What this room takes from other rooms, with its textures already in place. */
@@ -550,15 +588,8 @@ function gatherImports(bytes: Uint8Array, level: Level, edits: LevelEdit[], ctx:
   const room = ctx.room;
   const set = new Imports(on?.target ?? room(area), ctx.pack);
 
-  // Everything that is still shown keeps its textures: originals that were not removed, and those that were copied.
-  const gone = new Set(edits.filter((e): e is RemoveEdit => e.type === 'remove' && e.kind === 'instance').map((e) => e.index));
-  if (look?.sky !== undefined) for (const i of skyPieces(level)) gone.add(i);
-  const copied = new Set(edits.filter((e): e is AddSceneryEdit => e.type === 'add' && e.kind === 'scenery' && e.from === undefined).map((e) => e.template));
-  const goneModels = new Set<number>();
-  level.models.forEach((_, m) => {
-    const users = level.instances.filter((i) => i.model === m);
-    if (users.length && users.every((i) => gone.has(i.index) && !copied.has(i.index))) goneModels.add(m);
-  });
+  // Everything that is still shown keeps its textures.
+  const goneModels = unusedModels(level, edits);
   const flat = edits.some((e) => e.type === 'terrain' && e.flatten !== undefined);
   const t = level.terrain && terrainFields(bytes, level);
   const tiles = new Set<number>();
@@ -595,6 +626,19 @@ function gatherImports(bytes: Uint8Array, level: Level, edits: LevelEdit[], ctx:
   for (const e of objects) set.addObject(room(e.from), e.objectType);
   set.finish(keep);
   return { set, room, space: { ...(on ? { ranges: [], numbers: on.numbers } : freeModels(bytes, level, goneModels)), behind: 0 } };
+}
+
+/** Models that nothing shows any more: neither originals that were not removed, nor copies of them. */
+function unusedModels(level: Level, edits: LevelEdit[]): Set<number> {
+  const gone = new Set(edits.filter((e): e is RemoveEdit => e.type === 'remove' && e.kind === 'instance').map((e) => e.index));
+  if (edits.some((e) => e.type === 'look' && e.sky !== undefined)) for (const i of skyPieces(level)) gone.add(i);
+  const copied = new Set(edits.filter((e): e is AddSceneryEdit => e.type === 'add' && e.kind === 'scenery' && e.from === undefined).map((e) => e.template));
+  const out = new Set<number>();
+  level.models.forEach((_, m) => {
+    const users = level.instances.filter((i) => i.model === m);
+    if (users.length && users.every((i) => gone.has(i.index) && !copied.has(i.index))) out.add(m);
+  });
+  return out;
 }
 
 const isBrought = (e: LevelEdit): e is (AddSceneryEdit | AddObjectEdit) & { from: number } =>
@@ -1222,7 +1266,7 @@ export interface Tail {
 const tooFull = () =>
   new Error('This room is too full for more models from other levels. Remove some of its own scenery first, or start with “Create fresh level”.');
 const tooBig = (need: number) =>
-  new Error(`This room is too big: it needs ${Math.ceil(need / 1024)} KB, and the game has room for ${LEVEL_MAX_BYTES / 1024} KB. Remove some of the scenery, boxes or hint robots you added.`);
+  new Error(`This room is too big: it needs ${Math.ceil(need / 1024)} KB, and the game has room for ${LEVEL_MAX_BYTES / 1024} KB. Remove some of the scenery, boxes, bars or hint robots you added.`);
 
 /** End of the last non-empty section, from the tables in `bytes`. */
 export function sectionsEnd(bytes: Uint8Array): number {
@@ -1272,7 +1316,7 @@ export function appendData(bytes: Uint8Array, tail: Tail, data: Uint8Array, min 
 }
 
 /** A volume with this shape has no collision; it only tells the room's program where something goes to and fro. */
-const MARK_ONLY = 0x52;
+const MARK_ONLY = BAR_SHAPE;
 const INSTANCE = 12;
 const VOLUME = 56;
 
@@ -1282,7 +1326,7 @@ const VOLUME = 56;
  * volumes appended, are written after the level data; the geometry header's
  * word offsets (+0x0C instances, +0x10 collision) are redirected to them.
  */
-function addScenery(bytes: Uint8Array, level: Level, adds: AddSceneryEdit[], tail: Tail, firstVolumes: Uint8Array[], boxes: AddVolumeEdit[], gridCleared: boolean, movers: Movers, imports?: Gathered): Uint8Array {
+function addScenery(bytes: Uint8Array, level: Level, adds: AddSceneryEdit[], tail: Tail, firstVolumes: Uint8Array[], boxes: AddVolumeEdit[], gridCleared: boolean, movers: Movers, imports?: Gathered, bars?: { adds: AddBarEdit[]; space?: FreedSpace }): Uint8Array {
   const s4 = level.sections[3].offset;
   if (s4 & 3) throw new Error('Unexpected geometry alignment');
   const nIns = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(instanceList(bytes, level), true);
@@ -1323,6 +1367,25 @@ function addScenery(bytes: Uint8Array, level: Level, adds: AddSceneryEdit[], tai
   });
 
   for (const b of boxes) put([boxVolume(b)], b.motion);
+  const poles = new Map<string, number>();
+  for (const b of bars?.adds ?? []) {
+    const problem = barProblem(b, b.motion), motion = b.motion?.how === 'still' ? undefined : b.motion;
+    if (problem) throw new Error(problem);
+    // What moves is drawn where its volume is, and that is one end of the line.
+    const from = motion ? 'end' : 'middle', key = [b.look, b.length, b.turn & 7, from].join(), record = barVolume(b);
+    if (b.look !== 'hidden') {
+      let number = poles.get(key);
+      if (number === undefined) {
+        const placed = placeModel(bytes, level, barModel(barShape(b, from)), tail, bars!.space!);
+        bytes = placed.bytes;
+        poles.set(key, (number = placed.number));
+      }
+      if (motion) new DataView(record.buffer).setInt16(0x0e, nIns + newIns.length, true);
+      newIns.push(pieceAt(number, motion ? barEnds(b)[0] : b.pos));
+    }
+    if (motion) movers.carry(record, barSpan(b), wayOf(motion));
+    newVols.push(record);
+  }
   if (newIns.length) bytes = appendInstances(bytes, level, newIns, tail);
   if (newVols.length || movers.nodes.length || movers.events.length) bytes = addVolumes(bytes, s4, newVols, tail, gridCleared, movers);
   return bytes;
@@ -1424,6 +1487,28 @@ function turnedVolume(level: Level, a: AddSceneryEdit, vol: Level['collision']['
   rv.setInt16(0x0e, index, true);
   if (vol.path >= 0 || (vol.event >= 0 && vol.kind !== 9)) stopVolume(rv); // or it would go the way of the original
   return r;
+}
+
+/** The line of a bar, as in the game's own ones. */
+export function barVolume(b: Pick<AddBarEdit, 'pos' | 'length' | 'turn'>): Uint8Array {
+  const r = new Uint8Array(VOLUME), v = new DataView(r.buffer);
+  barEnds(b).forEach((end, i) => end.forEach((c, k) => v.setInt16((i ? 0x24 : 0) + k * 2, checkS16(c), true)));
+  for (const o of [6, 8, 10]) v.setInt16(o, 64, true);
+  v.setInt16(0x0e, -1, true); // no scenery piece
+  v.setUint16(0x10, 0x3000 | MARK_ONLY, true);
+  v.setUint16(0x12, BAR_KIND, true);
+  v.setUint16(0x14, SURFACES.solid, true);
+  v.setUint16(0x18, 1, true);
+  for (const o of [0x1e, 0x20, 0x22, 0x30]) v.setInt16(o, -1, true); // everywhere, no path, no event
+  return r;
+}
+
+/** An ordinary scenery piece that is not turned. */
+function pieceAt(model: number, pos: Vec3): Uint8Array {
+  const e = new Uint8Array(INSTANCE), v = new DataView(e.buffer);
+  v.setUint16(0, model, true);
+  pos.forEach((c, k) => v.setInt16(4 + k * 2, checkS16(Math.round(c)), true));
+  return e;
 }
 
 /** Turn a volume that moves into a plain one. */

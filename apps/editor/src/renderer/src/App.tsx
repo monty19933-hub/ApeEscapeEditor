@@ -41,12 +41,12 @@ function editSelection(what: 'deleteSelection' | 'duplicateSelection') {
   if (msg) st.notify(msg, false);
 }
 
-/** Start placing something chosen in the Add menu ("monkey", "item:3", "box:solid"). */
+/** Start placing something chosen in the Add menu ("monkey", "item:3", "bar", "box:solid"). */
 function startPlacing(what: string) {
   const st = useEditor.getState();
   if (!st.scene) return st.notify('Pick a room first.', false);
   const [kind, arg] = what.split(':');
-  st.setPlacing(kind === 'monkey' ? 'monkey' : kind === 'hint' ? { hint: 'hint' } : kind === 'item' ? Number(arg) : { box: arg as SurfaceName });
+  st.setPlacing(kind === 'monkey' ? 'monkey' : kind === 'hint' ? { hint: 'hint' } : kind === 'bar' ? { bar: 'steel' } : kind === 'item' ? Number(arg) : { box: arg as SurfaceName });
 }
 
 export function App() {

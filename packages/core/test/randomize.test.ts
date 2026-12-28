@@ -8,16 +8,19 @@ import { monkeyPaths, placesNear } from '../src/game/monkeyPaths.js';
 import { isSpawnedType, objectType } from '../src/game/objectTypes.js';
 import { parsePack } from '../src/formats/texturePack.js';
 import { uploadedVram } from '../src/formats/textureMoves.js';
-import { Vec3, parseLevel } from '../src/formats/level.js';
+import { type Level, Vec3, parseLevel } from '../src/formats/level.js';
 import { AssetRoom, groundLooks, skyPieces } from '../src/project/importAssets.js';
 import { AddItemEdit, AddObjectEdit, LEVEL_MAX_BYTES, LevelEdit, MonkeyEdit, compileLevel } from '../src/project/levelEdits.js';
 import { MIX_PARTS, type MixPart, mixCode, readMixCode } from '../src/project/mixCode.js';
 import { MixWorld, Mixer, RoomMix } from '../src/project/randomize.js';
 import { SOURCE_BIN, allRooms, haveSource } from './fixture.js';
 
+/** Written by the program of version 1.5: without the order of the levels, and with it. */
+const FROM_15 = ['ZZRZ-7RSN', '3ZRZ-7RSS'];
+
 describe('mix codes', () => {
   it('say what to mix and how, however they are typed', () => {
-    for (const mix of [{ seed: 0, parts: [...MIX_PARTS] }, { seed: 0xffffff, parts: ['temper' as const], old: true as const }, { seed: 123456, parts: ['places' as const, 'grounds' as const] }]) {
+    for (const mix of [{ seed: 0, parts: [...MIX_PARTS] }, { seed: 0x7fffff, parts: ['order' as const] }, { seed: 0xffffff, parts: ['temper' as const], like: '1.0' as const }, { seed: 0xffffff, parts: ['temper' as const], like: '1.2' as const }, { seed: 0xffffff, parts: ['places' as const, 'order' as const], like: '1.2' as const }, { seed: 123456, parts: ['places' as const, 'grounds' as const] }]) {
       const code = mixCode(mix);
       expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
       expect(readMixCode(code)).toEqual(mix);
@@ -26,20 +29,18 @@ describe('mix codes', () => {
   });
 
   it('notice every wrong character', () => {
-    const code = mixCode({ seed: 987654, parts: [...MIX_PARTS] }), digits = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-    for (let i = 0; i < code.length; i++) for (const d of digits) {
+    const digits = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+    for (const like of [undefined, '1.0', '1.2'] as const) for (const code of [987654, 5, 7654321].map((seed) => mixCode({ seed, parts: MIX_PARTS.filter((p) => p !== 'order'), like }))) for (let i = 0; i < code.length; i++) for (const d of digits) {
       if (code[i] === '-' || code[i] === d) continue;
       expect(() => readMixCode(code.slice(0, i) + d + code.slice(i + 1)), `${i} ${d}`).toThrow();
     }
-    // Codes from before the order of the levels could be mixed stay what they were.
+    // Codes that somebody wrote down stay what they were. These come from the versions 1.0 and 1.5.
     const before = MIX_PARTS.filter((p) => p !== 'order');
-    expect(readMixCode('7ZRZ-7RSX')).toEqual({ seed: 9412377, parts: before, old: true });
-    const later = mixCode({ seed: 9412377, parts: before });
-    expect(readMixCode(later)).toEqual({ seed: 9412377, parts: before });
-    expect(mixCode(readMixCode('7ZRZ-7RSX'))).toBe('7ZRZ-7RSX');
-    expect(readMixCode(mixCode({ seed: 5, parts: ['order'] }))).toEqual({ seed: 5, parts: ['order'] });
-    // An old code with the order added is a new one.
-    expect(readMixCode(mixCode({ seed: 5, parts: [...MIX_PARTS], old: true }))).toEqual({ seed: 5, parts: [...MIX_PARTS] });
+    expect(readMixCode('7ZRZ-7RSX')).toEqual({ seed: 9412377, parts: before, like: '1.0' });
+    for (const [code, parts] of [[FROM_15[0], before], [FROM_15[1], [...MIX_PARTS]]] as const) expect(readMixCode(code)).toEqual({ seed: 9412377, parts, like: '1.2' });
+    for (const code of ['7ZRZ-7RSX', ...FROM_15]) expect(mixCode(readMixCode(code))).toBe(code);
+    // An old code with the order added is a new one, with a seed that fits into it.
+    expect(readMixCode(mixCode({ seed: 5, parts: [...MIX_PARTS], like: '1.0' }))).toEqual({ seed: 5, parts: [...MIX_PARTS] });
     expect(() => readMixCode('ABC')).toThrow(/eight letters and digits/);
   });
 });
@@ -69,7 +70,7 @@ describe.skipIf(!haveSource)('mixing the game', () => {
       return { room: world.room, pack: packOf(id), sharers: rooms.filter((r) => r.area.id !== id && t !== undefined && r.area.textureMember === t).map((r) => r.level) };
     },
   };
-  const mixAll = (seed: number, parts = [...MIX_PARTS], old?: true) => { const m = new Mixer(world, { seed, parts, old }); return m.areas.map((a) => m.room(a)); };
+  const mixAll = (seed: number, parts = [...MIX_PARTS], like?: '1.0' | '1.2') => { const m = new Mixer(world, { seed, parts, like }); return m.areas.map((a) => m.room(a)); };
   const made = new Map<number, RoomMix[]>();
   const mixed = (seed: number) => { if (!made.has(seed)) made.set(seed, mixAll(seed)); return made.get(seed)!; };
   const monkeys = (r: RoomMix) => r.edits.filter((e): e is LevelEdit & MonkeyEdit => e.type === 'monkey');
@@ -86,8 +87,9 @@ describe.skipIf(!haveSource)('mixing the game', () => {
     const hash = (x: unknown) => crypto.createHash('sha1').update(JSON.stringify(x)).digest('hex').slice(0, 12);
     // A code that was written down has to work for ever: when this fails, give codes a new version.
     const plain = (rooms: RoomMix[]) => hash(rooms.map((r) => r.edits.map(({ mix: _, ...e }) => e)));
-    expect(plain(mixAll(20261224 % (1 << 24), [...MIX_PARTS], true))).toBe('37e78dd3e470');
-    expect(plain(mixed(20261224 % (1 << 24)))).toBe('31f12aa657e7');
+    expect(plain(mixAll(20261224 % (1 << 24), [...MIX_PARTS], '1.0'))).toBe('37e78dd3e470');
+    expect(plain(mixAll(20261224 % (1 << 24), [...MIX_PARTS], '1.2'))).toBe('31f12aa657e7');
+    expect(plain(mixed(20261224 % (1 << 24)))).toBe('5c05a9a8bf22');
     expect(hash(mixed(1))).not.toBe(hash(mixed(20261224 % (1 << 24))));
   }, 60_000);
 
@@ -124,6 +126,29 @@ describe.skipIf(!haveSource)('mixing the game', () => {
       at.forEach((p, i) => at.slice(0, i).forEach((q, k) => { if (monkeys(r)[i].node !== undefined) expect(Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]), `${r.area}: ${i}, ${k}`).toBeGreaterThan(500); }));
     }
     expect(moved).toBeGreaterThan(250);
+  }, 60_000);
+
+  it('leaves Spike his first moments', () => {
+    const NEAR = 3500, gap = (level: Level, p: readonly number[]) => Math.min(...level.starts.map((s) => Math.hypot(s.pos[0] - p[0], s.pos[1] - p[1], s.pos[2] - p[2])));
+    const closest = new Map<number, number>();
+    for (const { area, level } of rooms) if (mixed(1).some((r) => r.area === area.id)) for (const o of level.objects) closest.set(o.type, Math.min(closest.get(o.type) ?? Infinity, gap(level, o.pos)));
+    const count = (all: RoomMix[]) => {
+      let armed = 0, wild = 0, closer = 0, strange = 0;
+      for (const r of all) {
+        const { level } = entry(r.area), points = monkeyPaths(level);
+        for (const e of monkeys(r)) {
+          const before = Math.min(...level.monkeys.spawns[e.index].candidates.map((c) => gap(level, c.pos))), now = e.node === undefined ? before : gap(level, points[e.node].pos);
+          if (now < Math.min(NEAR, before)) closer++;
+          if (e.gear!.some((g) => now < { gun: 2500, missiles: NEAR, raygun: 0 }[g])) armed++;
+          if (now < NEAR && e.temper!.attack! > 2) wild++;
+        }
+        for (const e of added<AddObjectEdit>(r, 'object')) { const d = gap(level, e.pos); if (d < NEAR && closest.get(e.objectType)! > d) strange++; }
+      }
+      return [armed, wild, closer, strange];
+    };
+    expect(count(mixed(1))).toEqual([0, 0, 0, 0]);
+    // Mixes of the versions before 1.6 did not care, and still do not.
+    count(mixAll(1, ['places', 'weapons', 'temper', 'enemies'], '1.2')).forEach((n) => expect(n).toBeGreaterThan(5));
   }, 60_000);
 
   it('knows where Spike can walk', () => {

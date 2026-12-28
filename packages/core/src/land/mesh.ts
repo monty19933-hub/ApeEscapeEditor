@@ -95,6 +95,12 @@ function overhangs([x, y, z]: Vec3): number {
   return most - 512;
 }
 
+/** First word of a model with these corners: how large it is, and what goes with that. */
+export function modelFlags(verts: Vec3[]): number {
+  const radius = Math.max(1, Math.ceil(Math.max(...verts.map(overhangs)) / 512));
+  return ((Math.min(15, radius) << 28) | 0x80000 | (radius > 15 ? ALWAYS : 0) | (verts.length <= 63 ? 0x1000 : 0)) >>> 0;
+}
+
 /** One model in the format of the game's rooms (docs/re/level-format.md §4.3). */
 function model(quads: Quad[]): LandModel {
   const all = quads.flatMap((q) => q.v.map((c) => c.p));
@@ -112,8 +118,7 @@ function model(quads: Quad[]): LandModel {
   const refs = sorted.map((q) => q.v.map((c) => ({ v: vertex(c.p), uv: c.uv, c: palette.index(c.c) })));
   const colours = palette.colours, vertsAt = 0x18 + colours.length * 4, polysAt = vertsAt + verts.length * 8;
   const b = new Uint8Array(polysAt + sorted.length * 0x1c + 8), v = new DataView(b.buffer);
-  const radius = Math.max(1, Math.ceil(Math.max(...verts.map(overhangs)) / 512));
-  v.setUint32(0, ((Math.min(15, radius) << 28) | 0x80000 | (radius > 15 ? ALWAYS : 0) | (verts.length <= 63 ? 0x1000 : 0)) >>> 0, true);
+  v.setUint32(0, modelFlags(verts), true);
   v.setUint16(4, 1, true);
   v.setUint16(6, 1, true);
   v.setUint32(8, 1, true);

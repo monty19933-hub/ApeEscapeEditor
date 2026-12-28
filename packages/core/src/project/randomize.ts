@@ -1,5 +1,5 @@
 import type { AreaEntry } from '../game/areas.js';
-import { MONKEY_CLOTHES, MONKEY_GEAR, monkeyDress } from '../game/monkeyDress.js';
+import { MONKEY_CLOTHES, MONKEY_GEAR, type MonkeyGear, monkeyDress } from '../game/monkeyDress.js';
 import { MONKEY_TRAITS, TEMPER_RANGE, type MonkeyTemper } from '../game/monkeyTemper.js';
 import { monkeyPaths, placesNear } from '../game/monkeyPaths.js';
 import { STAGE_NAMES } from '../game/levelNames.js';
@@ -33,6 +33,13 @@ const TROUPES: number[][] = [
 ];
 /** Different kinds in a room; each brings a model and textures. */
 const CAST = 3;
+/**
+ * Spike needs a moment when he arrives (docs/proofs/README.md, 2026-12-28). Nearer to a start than this
+ * a monkey attacks with two bars at most, as most of the game's own do there, and has no weapon that needs
+ * more room: missiles hit up to 3500 away, guns up to 2000 and a few steps. The game has many ray guns there.
+ */
+const NEAR = 3500, EASY = 2;
+const ROOM_FOR: Record<MonkeyGear, number> = { gun: 2500, missiles: NEAR, raygun: 0 };
 /** Monkeys do not start closer together than this. */
 const ELBOW_ROOM = 500;
 const COIN = 4;
@@ -51,6 +58,9 @@ export interface RoomMix {
   counts: Record<MixPart, number>;
 }
 
+/** From a place to the nearest start of its room. */
+const toStart = (level: Level, p: Vec3) => Math.min(...level.starts.map(({ pos }) => Math.hypot(pos[0] - p[0], pos[1] - p[1], pos[2] - p[2])));
+
 /** Ground and sky go by level, so that its rooms look alike. */
 const THEMES = 12;
 
@@ -60,6 +70,8 @@ export class Mixer {
   private pickups = new Map<string, number>();
   private skies: number[];
   private grounds: { from: number; look: number }[];
+  /** How near to a start an enemy of each kind stands somewhere in the game. */
+  private nearest = new Map<number, number>();
 
   constructor(private world: MixWorld, private mix: Mix) {
     this.rooms = world.areas.filter(canMix).map((a) => ({ area: a.id, level: world.room(a.id).level }));
@@ -79,7 +91,11 @@ export class Mixer {
       const look = groundLooks(r.level).findIndex((l) => l.tile !== undefined && l.share > 0.2);
       return look < 0 ? [] : [{ from: r.area, look }];
     });
+    for (const { level } of this.rooms) for (const o of level.objects) this.nearest.set(o.type, Math.min(this.nearest.get(o.type) ?? Infinity, toStart(level, o.pos)));
   }
+
+  /** How far something is from the starts, as far as it matters. In mixes of earlier versions it did not. */
+  private toStart(level: Level, p: Vec3): number { return this.mix.like ? NEAR : Math.min(NEAR, toStart(level, p)); }
 
   /** Rooms that can be mixed. */
   get areas(): number[] { return this.rooms.map((r) => r.area); }
@@ -92,7 +108,7 @@ export class Mixer {
 
   room(area: number): RoomMix {
     const { world, mix } = this, { level } = this.rooms.find((r) => r.area === area)!;
-    const ctx: CompileContext = { ...world.context(area), keepPlaces: mix.old };
+    const ctx: CompileContext = { ...world.context(area), keepPlaces: mix.like === '1.0' };
     const counts = Object.fromEntries(MIX_PARTS.map((p) => [p, 0])) as Record<MixPart, number>;
     const has = (p: MixPart) => mix.parts.includes(p);
     const dice = (p: string) => new Dice(mix.seed, area, p);
@@ -152,9 +168,11 @@ export class Mixer {
       const own = monkeyDress(level, level.monkeys.profiles[index]?.slot ?? index);
       if (!own) return [];
       const e: MonkeyEdit = { type: 'monkey', area, kind: 'monkey', index };
+      // Nobody gets nearer to a start, so the old place tells what is fair, whichever parts are mixed.
+      const far = Math.min(...spawn.candidates.map((c) => this.toStart(level, c.pos)));
       if (has('places')) {
         const from = spawn.candidates.map((c) => c.node);
-        const free = placesNear(level, points, from, !this.mix.old).filter((n) => !from.includes(n) && at.every((p) => Math.hypot(points[n].pos[0] - p[0], points[n].pos[1] - p[1], points[n].pos[2] - p[2]) > ELBOW_ROOM));
+        const free = placesNear(level, points, from, this.mix.like !== '1.0').filter((n) => !from.includes(n) && this.toStart(level, points[n].pos) >= far && at.every((p) => Math.hypot(points[n].pos[0] - p[0], points[n].pos[1] - p[1], points[n].pos[2] - p[2]) > ELBOW_ROOM));
         if (free.length) { e.node = placeDice.pick(free); counts.places++; }
         at.push(points[e.node ?? from[0]]?.pos ?? spawn.candidates[0].pos);
       }
@@ -165,9 +183,15 @@ export class Mixer {
         if (who) Object.assign(e, { name: who.name, description: who.description });
         counts.clothes++;
       }
-      if (has('weapons')) { e.gear = weaponDice.below(2) ? [weaponDice.pick(MONKEY_GEAR)] : []; counts.weapons += e.gear.length; }
+      if (has('weapons')) {
+        const gear = weaponDice.below(2) ? [weaponDice.pick(MONKEY_GEAR)] : [];
+        e.gear = gear.filter((g) => ROOM_FOR[g] <= far);
+        counts.weapons += e.gear.length;
+      }
       if (has('temper')) {
-        e.temper = Object.fromEntries(MONKEY_TRAITS.map((t) => [t, temperDice.between(TEMPER_RANGE[t].min, TEMPER_RANGE[t].max)])) as unknown as MonkeyTemper;
+        const temper = Object.fromEntries(MONKEY_TRAITS.map((t) => [t, temperDice.between(TEMPER_RANGE[t].min, TEMPER_RANGE[t].max)])) as unknown as MonkeyTemper;
+        if (far < NEAR) temper.attack = Math.min(temper.attack, EASY);
+        e.temper = temper;
         counts.temper++;
       }
       return Object.keys(e).length > 4 ? [e] : [];
@@ -189,10 +213,12 @@ export class Mixer {
       // Who is where is decided before what fits, so that the room's own enemies can step in for a kind that does not.
       let cast = guests.slice(0, CAST);
       const spare = guests.slice(CAST);
-      const seats = enemies.map((o) => ({ o, seat: d.below(CAST) }));
-      const swapsNow = () => seats.flatMap(({ o, seat }): LevelEdit[] => {
-        const kind = cast[seat % cast.length];
-        if (kind.type === o.type) return [];
+      const seats = enemies.map((o) => ({ o, seat: d.below(CAST), far: this.toStart(level, o.pos) }));
+      const swapsNow = () => seats.flatMap(({ o, seat, far }): LevelEdit[] => {
+        // Near a start only kinds that stand as near somewhere in the game; if there are none, the old one stays.
+        const kinds = cast.filter((c) => far === NEAR || (this.nearest.get(c.type) ?? Infinity) <= far);
+        const kind = kinds[seat % kinds.length];
+        if (!kind || kind.type === o.type) return [];
         return [
           { type: 'remove', area, kind: 'object', index: o.index } as RemoveEdit,
           { type: 'add', area, kind: 'object', id: `mix-o${o.index}`, objectType: kind.type, pos: o.pos, ...('from' in kind ? { from: kind.from } : {}) } as AddObjectEdit,

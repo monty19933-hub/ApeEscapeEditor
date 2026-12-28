@@ -75,10 +75,40 @@ its start after he had left; one with 0x54 and `b` = 1200 began as soon as he wa
 
 ## 5. Bars (kind 0xE, shape 0x52) (C, G)
 
-The 14 volumes with shape 0x52 are bars that Spike hangs from: from `+0x00` to `+0x24`, always level. When he falls past one with his
-hands (within 64 of the line), he is caught (`0x80066E8C`, mode `0x800F44A0` = 6), hangs 256 below it, climbs along it with the stick
-and jumps off with R1. Nothing starts them. Only those in the rooms 0x2C and 0x52 have a path and a scenery piece, so they move;
-the others lie on pipes that belong to other scenery. (G, room 0x5A)
+A bar is a line that Spike hangs from. It is one volume without collision; what one sees belongs to scenery.
+
+| Off | Content |
+|---|---|
+| +0x00 | one end, s16 x, y, z |
+| +0x0E | scenery piece that goes with it, or −1 |
+| +0x10, +0x12 | `0x3052`, kind `0xE` |
+| +0x14 | 6 |
+| +0x18 | 1 stands still, 2 moves |
+| +0x1E, +0x20 | `0xFFFF` |
+| +0x22 | −1, or the first node of its path (§2; it goes one node per pass, `0x80089D6C`) |
+| +0x24 | the other end. It gets the same steps as the first |
+| extents, +0x30 | 64, 64, 64; no event |
+
+The game has 14: rooms 0x0B, 0x17, 0x27 (4), 0x2B (2), 0x2C, 0x47 (2), 0x52 and 0x5A (2). All are level and run along x or z. Those in 0x2C and 0x52 move and have a scenery
+piece; the others lie on pipes that belong to other scenery. Nothing starts a bar.
+
+**The catch** (`0x80076E80`, called at `0x80075314` while he falls). His hands are 256 above his feet. He is caught when they are within 64 of the height of the
+bar's **middle**, at most 64 beside the line, and between its ends. The sum for "beside" is exact only for lines along x, along z and at 45°. So a sloping bar would only hold him
+in the middle, and other angles hold him in the wrong places. `0x80066E8C` keeps the line at `0x800EC2A0`; the mode `0x800F44A0` is 6, the volume's number stands at `0x800EC238`. He hangs 256 below the line
+(`0x800681E4`), climbs along it with the stick and jumps off with R1.
+
+**How high** (G, a built disc, 2026-12-28). One jump lifts his feet 460, a double jump 700. He needs 256 less than the bar's height, but falls into it from above:
+
+| Bar above the ground | What happens |
+|---|---|
+| 200, 240 | he is caught while standing and pulled into the ground |
+| 256 | he hangs with his feet on the ground |
+| 272, 288, 320 | he hangs freely, 16, 32 and 64 above the ground |
+| 448 | caught with one jump |
+| 640 | caught with a double jump |
+
+* Walls stop him on a bar: he halts 64 before a box, however thin (128, 256) or low it is (6 cases). The bar itself goes through everything.
+* On a bar that moves he keeps his place: 3,000 units along a path in 420 passes, 500 passes on a circle and 260 on a lift, never lost. Its scenery piece stays at the bar's first end.
 
 ## 6. Pushed blocks (kind 1) (C, G)
 
@@ -98,6 +128,7 @@ y = 0xC00 it is gone. Only the rooms 0x0B and 0x0F have one (0x65 has the same a
 | … when he comes near | flags 1, `0x4D, 0x54` |
 | Falls | kind 0 with `0x4D` or `0x54`, and `0x43` if it comes back |
 | Can be pushed | kind 1 |
+| **A bar** (`game/bars.ts`, `project/barModel.ts`) | kind 0xE, still or with nodes of its own, and a pole as its scenery piece. The pole is a small model without textures, made to length, in steel, wood, bamboo or stripes; or none at all, to lay a bar on scenery. Along x, along z or at 45°, 256 to 8192 long, level. The editor warns when it hangs less than 320 or more than 690 above the ground |
 
 Rules that follow from the program, each found the hard way:
 

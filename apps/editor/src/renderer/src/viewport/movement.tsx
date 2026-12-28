@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { type Motion, type Way, placeAt, wayOf } from '@aee/core/src/game/motion';
 import type { AddSceneryEdit, AreaScene, SceneBatch, SceneMarker, Vec3 } from '@shared/api';
 import { pieceKey, useEditor, useMarkers } from '../state/store';
+import { barBatches } from './bars';
 import { type MouseRole, picker } from './dragging';
 import { batchMaterial, dropMaterial } from './pieces';
 import { BOX_COLOR, GAME_TO_WORLD, WORLD_SCALE, batchGeometry, toWorld } from './space';
@@ -88,7 +89,7 @@ export function MovementPreview({ scene }: { scene: AreaScene }) {
   const selection = useEditor((s) => s.selection), edits = useEditor((s) => s.edits), loadPiece = useEditor((s) => s.loadPiece);
   const m = useMarkers().find((x) => x.id === selection), moves = !!m && (!!m.own || !!m.motion) && m.kind !== 'object';
   const piece = moves && m.kind === 'geometry' ? m.template ?? m.target.index : null, from = m?.from;
-  const batches = useEditor((s) => (piece === null ? NONE : s.pieces[pieceKey(from ?? scene.areaId, piece)] ?? NONE));
+  const pieces = useEditor((s) => (piece === null ? NONE : s.pieces[pieceKey(from ?? scene.areaId, piece)] ?? NONE)), batches = moves && m.bar ? barBatches(m.bar) : pieces;
   useEffect(() => { if (piece !== null) loadPiece(piece, from); }, [piece, from, loadPiece]);
   const turn = m?.addId ? (edits[`add:${scene.areaId}:scenery:${m.addId}`] as AddSceneryEdit | undefined)?.turn ?? 0 : 0;
   const way = useMemo(() => (moves ? markerWay(m) : NOWHERE), [m, moves]);

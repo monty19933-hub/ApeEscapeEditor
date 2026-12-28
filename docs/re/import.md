@@ -15,13 +15,35 @@ Code: `packages/core/src/project/importAssets.ts` (textures, barriers), `levelEd
 
 * **Models may point outside the room's areas.** Common enemies (robots 0x05, 0x31…) take part of their pictures from the always-loaded area. Those references must stay as they are (`ownMemory`). Moving them made the robots' bodies invisible (G).
 * **Free space** = what the room's pack does not load + what only removed scenery used. Pictures in the pack that nothing readable refers to count as taken, because the room's program might use them. A picture of which removed things used at least 60 % and nothing else uses any part goes as a whole.
-* **Moving textures** (typed record `0x20`, level-format.md §4.6): source and target rectangles always count as taken.
+* **Moving textures** (§1.1): both rectangles of each entry always count as taken.
 * **Shared packs:** the demo rooms load the same pack as some regular rooms. What the other room shows stays.
 * The pack may be as large as the largest one on the disc (`0x45800` bytes; `PACK_MAX_BYTES`).
 
 Every picture used by an imported model gets a new place on a texture page, and its polygons' page, palette and UV fields are rewritten. Pictures already loaded at the same place with the same content stay where they are. Pictures that only touch at an edge are first kept together; only if that does not fit are they cut apart, which costs one row of pixels at the seam.
 
 **Check:** every kind of scenery in the regular rooms was brought into a cleared Fossil Field and compared pixel by pixel with the original (about 2.5 million samples, 1,484 groups of up to six kinds): no differences.
+
+### 1.1 Moving textures — C, G
+
+Water, lava, lights and some palettes move because the game copies parts of the video memory. The typed record 0x20 (geometry `s4+0x34`, level-format.md §4.6) points to a list; a room has one list only. `0x800690E8` reads it when the room starts, `0x800691F8` goes through it in every frame. It ends at an entry of kind 0. Number of entries `0x800B98F0`, place `0x800B98F4`, frames `0x800EC350`.
+
+| Off | Entry, 16 bytes |
+|---|---|
+| +0x00 | u8 kind: 1, 2, 3 |
+| +0x01 | u8 once |
+| +0x04, +0x08 | u16 x, y **from**; u16 x, y **to** (words of video memory) |
+| +0x0C, +0x0D | u8 width, height |
+| +0x0E, +0x0F | u8 a, b |
+
+* **Kind 1:** a copy. With "once" set only when the room starts, otherwise in each frame where `(frame + a) % b` is 0. Pictures that take turns are a ring of such copies.
+* **Kind 2:** flows. At the start *from* is copied to *to*, which serves as a backup. Then in each frame *from* is drawn anew out of the backup, moved by `floor(frame · b / 4) % height`; a = 0 turns the direction round.
+* **Kind 3:** copies from the screen, only in room 0x51. Cannot be taken along.
+* Copies are put in front of the drawing list, so they run from the last entry to the first. Rings only work because of that.
+* The rectangles can be palettes too: rooms 0x04 and 0x63 move 13 of them, the pictures stay.
+
+**A piece brought from another level takes its movement along** (since version 1.6). The pictures of a group of entries are placed as one block in free video memory, the entries are written for the new places, and the room gets a new list: its own entries first. Movement that the room has already, in the same place, is shared. At most 40 entries, a few more than the fullest room of the game has. If there is no space for the second pictures, the piece comes as before and stands still.
+
+**Checks.** The copies of 64 frames done by a program after the rules above, for 214 pieces from 70 rooms brought into room 0x05: every texel of every polygon the same as at home (`moving-textures.test.ts`). Into rooms that are not cleared: a waterfall flows in 94 of 97 and stands still in 3. In the game: `docs/proofs/phase7-moving-water.jpg`.
 
 ## 2. Models — C, G
 
@@ -77,7 +99,7 @@ Polygons without the shading bit (GPU code bit `0x10` clear: `0x20`, `0x24`, `0x
 
 ## 7. Limits a player can notice
 
-* Water and lava that move in their own level stand still on a piece brought elsewhere: the movement belongs to the room.
+* Water and lava move on a piece brought elsewhere, unless the room is too full for the second picture that this takes; then they stand still (§1.1).
 * Sounds: a guest sounds as it should (§8).
 * Pieces with animation programs of their own (other render types) are not offered.
 

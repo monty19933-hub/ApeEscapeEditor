@@ -26,6 +26,7 @@ export const MARKER_STYLE: Record<MarkerKind, { color: string; layer: LayerKey; 
   monkey: { color: '#ff4d5e', layer: 'monkeys', icon: '🐒' },
   geometry: { color: '#c9b98f', layer: 'terrain', icon: '◆' },
   volume: { color: '#ff9640', layer: 'collision', icon: '▣' },
+  bar: { color: '#7cc4ff', layer: 'terrain', icon: '━' },
   hint: { color: '#e8ecff', layer: 'objects', icon: '💬' },
 };
 

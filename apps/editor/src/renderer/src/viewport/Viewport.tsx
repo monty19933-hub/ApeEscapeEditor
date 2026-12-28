@@ -5,13 +5,14 @@ import * as THREE from 'three';
 import type { OrbitControls as OrbitImpl } from 'three-stdlib';
 import { isGameEdit } from '@aee/core/src/game/levelOrder';
 import { LandBar, LandPencil, RaceTrack } from './pencil';
-import { landIn, modelOf, HINT_NAME, effectiveMarkers, lookKey, nodePos, pieceKey, placingBox, placingFrom, placingHint, placingObject, placingScenery, stageLabel, useEditor, useMarkers } from '../state/store';
+import { landIn, modelOf, HINT_NAME, effectiveMarkers, lookKey, nodePos, pieceKey, placingBar, placingBox, placingFrom, placingHint, placingObject, placingScenery, stageLabel, useEditor, useMarkers } from '../state/store';
 import type { AddSceneryEdit, AddVolumeEdit, AreaScene, CollisionBatch, LookEdit, PositionEdit, SceneBatch, SceneMarker, TerrainEdit, Vec3 } from '@shared/api';
 import { DELETE_KEY, isTyping } from '../keys';
 import { batchMaterial, dropMaterial } from './pieces';
 import { AxisGizmo } from './AxisGizmo';
 import { ModelLabel, ObjectModel, facingOf, modelSphere, useObjectModel } from './models';
-import { BoxHandles, DragTool, Ghost, meant, picker, type MouseRole } from './dragging';
+import { BoxHandles, DragTool, Ghost, clickThing, isRealClick, picker, type MouseRole } from './dragging';
+import { BarHandles, Bars } from './bars';
 import { ExitGate, StartMark } from './gateways';
 import { MovementPreview, StopHandles, Ways } from './movement';
 import { BOX_COLOR, GAME_TO_WORLD, MARKER_STYLE, WORLD_SCALE, gizmoDone, gizmoGone, gizmoStart, justDragged, setGizmo, toGame, toWorld } from './space';
@@ -59,9 +60,6 @@ function FlyKeys() {
   });
   return null;
 }
-
-/** A click meant for the level, as opposed to the end of a drag. */
-const isRealClick = (e: ThreeEvent<MouseEvent>) => e.delta <= 4 && !justDragged();
 
 /** Click on a surface: place what is being placed there, or else select. */
 function clickSurface(e: ThreeEvent<MouseEvent>, select: () => void) {
@@ -452,12 +450,7 @@ function Marker({ m, selected, shared, onSelect }: { m: SceneMarker; selected: b
   const pos = useEditor.getState().markerPos(m), p = toWorld(pos);
   const part = usePartOnly(m), model = useObjectModel(part ? undefined : modelOf(m), m.from);
   const advanced = useEditor((s) => s.advanced);
-  const click = (e: ThreeEvent<MouseEvent>) => {
-    if (useEditor.getState().placing !== null) return; // meant for the spot behind it
-    if (meant(e.intersections)?.object !== e.object) return;
-    e.stopPropagation();
-    if (isRealClick(e)) onSelect();
-  };
+  const click = (e: ThreeEvent<MouseEvent>) => clickThing(e, onSelect);
   // Nothing stands there in the game.
   if (part && !advanced && !selected) return null;
   const role: MouseRole = { thing: () => m.id };
@@ -501,7 +494,7 @@ function Markers() {
   useEditor((s) => s.edits); // what stands together may have changed
   return (
     <>
-      {markers.filter((m) => m.kind !== 'geometry' && layers[MARKER_STYLE[m.kind].layer]).map((m) => (
+      {markers.filter((m) => m.kind !== 'geometry' && m.kind !== 'bar' && layers[MARKER_STYLE[m.kind].layer]).map((m) => (
         <Marker key={m.id} m={m} selected={selection === m.id} shared={m.kind === 'start' && isShared(m, markers)} onSelect={() => select(m.id)} />
       ))}
     </>
@@ -545,7 +538,7 @@ function MoveGizmo() {
 
 /** Frame the level when it loads, and the selection on Focus (F). */
 function CameraRig({ scene }: { scene: AreaScene | null }) {
-  const { camera, controls, gl } = useThree();
+  const { camera, controls, gl, scene: world } = useThree();
   // For scripted runs (UI tests, the tutorial recorder): where a spot in the level is on screen, and moving the view.
   useEffect(() => {
     (window as unknown as Record<string, unknown>).__viewport = {
@@ -562,9 +555,15 @@ function CameraRig({ scene }: { scene: AreaScene | null }) {
       },
       thing: (x: number, y: number) => picker?.thing(x, y) ?? null,
       stopAt: (x: number, y: number) => picker?.stop(x, y) ?? null,
+      /** How far the model of a marker is turned at the moment, in degrees. */
+      turn(id: string) {
+        let found: THREE.Object3D | null = null;
+        world.traverse((o) => { const { thing, surface } = o.userData as Partial<MouseRole>; if (!surface && (o as THREE.Mesh).isMesh && thing?.(null as never) === id) found ??= o.parent; });
+        return found && THREE.MathUtils.radToDeg((found as THREE.Object3D).rotation.y);
+      },
       view: () => ({ from: toGame(camera.position), at: toGame((controls as unknown as OrbitImpl).target) }),
     };
-  }, [camera, controls, gl]);
+  }, [camera, controls, gl, world]);
   const focusTick = useEditor((s) => s.focusTick);
   const selection = useEditor((s) => s.selection);
   const frame = (center: THREE.Vector3, radius: number, least = 6) => {
@@ -607,6 +606,7 @@ export function Viewport() {
   const placingName = useEditor((s) => {
     const bx = placingBox(s.placing);
     if (bx !== null) return `${bx} box`;
+    if (placingBar(s.placing) !== null) return 'bar to hang from';
     const sc = placingScenery(s.placing);
     const from = placingFrom(s.placing);
     if (sc !== null) return from === undefined ? `copy of scenery piece ${sc + 1}` : `piece from ${stageLabel(s.game, from)}`;
@@ -635,6 +635,7 @@ export function Viewport() {
         {scene && <Level scene={scene} />}
         {scene && <CollisionOverlay scene={scene} />}
         {scene && <AddedBoxes scene={scene} />}
+        {scene && <Bars />}
         {scene && <PlacementFloor scene={scene} />}
         {scene && <NavNodes scene={scene} />}
         <SelectedRoute />
@@ -645,6 +646,7 @@ export function Viewport() {
         {scene && <MoveGizmo />}
         {scene && <DragTool scene={scene} />}
         {scene && <BoxHandles />}
+        {scene && <BarHandles />}
         {scene && <StopHandles />}
         {scene && <Ghost />}
         {scene && <LandPencil scene={scene} />}

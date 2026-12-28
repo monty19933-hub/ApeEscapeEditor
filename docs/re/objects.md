@@ -35,7 +35,9 @@ Record (16 B): `u16 type`, `s16 x, y, z`, 8 B padding. Loader `0x80083470` reads
 - Types 1, 2, 6, 7 (`0x800845E0`): ordinary polygons.
 - Types 3, 4, 5 (`0x800846D8`): polished metal. The polygons' own colours and textures are ignored. All get one 64 × 64 picture (texture page 0x3D, palette 0x7037), and `0x80016D60` computes for each point where in it to look, from the normal as seen by the camera: `u = 31 + floor(40·nx·|nz|)`, `v = 31 + floor(40·up·|nz|)`, limited to 0–63. The picture consists of horizontal bands of gold, so the shine moves when the pickup turns.
 
-The editor draws them the same way (`packages/core/src/game/pickupLooks.ts`), with the shine for a viewer straight in front, and does not turn them.
+The editor draws them the same way (`packages/core/src/game/pickupLooks.ts`), with the shine for a viewer straight in front.
+
+**Turning** (C, G): the slot's byte +0x0B counts up by one in each frame, 64 for a full turn, so one takes 2.13 seconds; it starts anywhere. `0x80014750` makes the matrix: x' = cos·x − sin·z, z' = sin·x + cos·z. The editor turns the pickups of a level the same way, except for people who have asked their computer for less motion.
 
 ## 2. Objects (`.ZED`, section 7)
 

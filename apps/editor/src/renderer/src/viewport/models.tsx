@@ -32,9 +32,12 @@ export function modelBox(model: SceneBatch[]): THREE.Box3 {
   return box;
 }
 
-/** Which way something looks, in degrees (0 = +Z, 90 = +X). Pickups spin in the game; here they show the viewer their front. */
-export type Facing = number | 'viewer';
-export const facingOf = (m: Pick<SceneMarker, 'hint' | 'itemType' | 'facing'>): Facing => (m.hint ? m.hint.angle * 360 / 4096 : m.itemType !== undefined ? 'viewer' : m.facing ?? 0);
+/** Which way something looks, in degrees (0 = +Z, 90 = +X). Pickups turn all the time. */
+export type Facing = number | 'turning';
+export const facingOf = (m: Pick<SceneMarker, 'hint' | 'itemType' | 'facing'>): Facing => (m.hint ? m.hint.angle * 360 / 4096 : m.itemType !== undefined ? 'turning' : m.facing ?? 0);
+/** Pickups turn by a 64th of a circle in each of the game's 30 frames a second (0x800845E0), beginning anywhere. */
+const TURN = (2 * Math.PI * 30) / 64;
+const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 /** Where the middle of a thing's model is, and how far it reaches; null if it has none. */
 export function modelSphere(m: SceneMarker): { center: Vec3; radius: number } | null {
@@ -73,15 +76,17 @@ export function ObjectModel({ model, at, up = 0, facing = 0, ghost, faded, aside
   useEffect(() => () => parts.forEach(({ geometry, material }) => { geometry.dispose(); dropMaterial(material); }), [parts]);
   const middle = useMemo(() => modelBox(model).getCenter(new THREE.Vector3()), [model]);
   const turned = useRef<THREE.Group>(null);
-  useFrame(({ camera }) => {
-    if (facing !== 'viewer' || !turned.current) return;
+  const first = useRef(Math.random() * 2 * Math.PI);
+  useFrame(({ camera, clock }) => {
+    if (facing !== 'turning' || !turned.current) return;
     const [x, , z] = toGame(camera.position);
-    turned.current.rotation.y = Math.atan2(x - at[0], z - at[2]) + Math.PI;
+    // For those who want nothing to move they show the viewer their front.
+    turned.current.rotation.y = calm.matches ? Math.atan2(x - at[0], z - at[2]) + Math.PI : first.current - (clock.elapsedTime * TURN) % (2 * Math.PI);
   });
   return (
     <group position={toWorld([at[0], at[1] - up, at[2]])} scale={GAME_TO_WORLD}>
       {/* Models look along -Z; the game turns that to where they face. */}
-      <group ref={turned} rotation={facing === 'viewer' ? undefined : [0, (facing + 180) * Math.PI / 180, 0]}>
+      <group ref={turned} rotation={facing === 'turning' ? undefined : [0, (facing + 180) * Math.PI / 180, 0]}>
         {parts.map((p) => (
           <mesh key={p.key} geometry={p.geometry} material={p.material} userData={aside ? {} : role ?? {}} raycast={ghost || aside ? () => null : THREE.Mesh.prototype.raycast} onClick={onClick} />
         ))}

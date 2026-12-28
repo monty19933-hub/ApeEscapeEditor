@@ -118,6 +118,8 @@ function buildMenu() {
         { type: 'separator' },
         ...ITEM_TYPES.map((t): Electron.MenuItemConstructorOptions => ({ label: t.name, click: () => send(`add:item:${t.id}`) })),
         { type: 'separator' },
+        { label: 'Bar to Hang From', click: () => send('add:bar') },
+        { type: 'separator' },
         { label: 'Solid Box', click: () => send('add:box:solid') },
         { label: 'Slippery Box', click: () => send('add:box:slippery') },
         { label: 'Damage Box', click: () => send('add:box:damage') },

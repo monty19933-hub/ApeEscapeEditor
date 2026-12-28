@@ -1,6 +1,7 @@
 /** What a platform does by itself: goes along a path, round in a circle, falls, or can be pushed. */
 import type { ReactNode } from 'react';
 import { DEFAULT_NEAR, MOTION_LIMITS, type CircleMotion, type FallMotion, type MotionStart, type OwnMotion, type PathMotion, motionProblem, roundTime, wayOf } from '@aee/core/src/game/motion';
+import { barMotionLimits, barMotionProblem } from '@aee/core/src/game/bars';
 import type { Motion, SceneMarker, Vec3 } from '@shared/api';
 import { firstMotion, useEditor } from '../state/store';
 import { NumberField } from './Fields';
@@ -8,7 +9,7 @@ import { NumberField } from './Fields';
 const NAMES: Record<Motion['how'], string> = { own: 'As in the game', still: 'Stands still', path: 'Moves along a path', circle: 'Moves in a circle', fall: 'Falls', push: 'Can be pushed' };
 
 /** Whether the panel has something to say about how it moves. Fixed walls of the original cannot move, but copies of them can. */
-export const canMove = (m: SceneMarker) => (m.kind === 'geometry' && !m.sky && (!!m.addId || !!m.solid || !!m.motion || !!m.own || !!m.moves)) || (m.kind === 'volume' && !!m.addId && m.label !== 'Floor');
+export const canMove = (m: SceneMarker) => (m.kind === 'geometry' && !m.sky && (!!m.addId || !!m.solid || !!m.motion || !!m.own || !!m.moves)) || (m.kind === 'volume' && !!m.addId && m.label !== 'Floor') || (m.kind === 'bar' && !!m.addId);
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return <div className="prop"><span className="prop-label">{label}</span>{children}</div>;
@@ -40,7 +41,8 @@ export function MovementFields({ marker: m }: { marker: SceneMarker }) {
     ...(how === 'own' ? [['own', NAMES.own] as ['own', string]] : []), ['still', NAMES.still], ['path', NAMES.path], ['circle', NAMES.circle],
     ...((m.canFall || how === 'fall') ? [['fall', NAMES.fall] as ['fall', string]] : []), ...((m.canPush || how === 'push') ? [['push', NAMES.push] as ['push', string]] : []),
   ];
-  const starts = STARTS.filter(([v]) => solid || v !== 'step');
+  const starts = STARTS.filter(([v]) => (m.bar ? v === 'always' : solid || v !== 'step'));
+  const problem = motion && (m.bar ? barMotionProblem(motion) : motionProblem(motion));
   return (
     <div className="movement">
       <Choice label="Movement" value={how} options={options} onPick={(v) => { if (v !== 'own') set(m, firstMotion(v, solid)); }} />
@@ -48,7 +50,7 @@ export function MovementFields({ marker: m }: { marker: SceneMarker }) {
       {motion?.how === 'circle' && <CircleFields m={m} motion={motion} starts={starts} />}
       {motion?.how === 'fall' && <FallFields m={m} motion={motion} starts={starts} />}
       {motion?.how === 'push' && <div className="note">Spike pushes it by walking against it. It falls over edges, and is back in its place when he comes into the room again.</div>}
-      {motion && motionProblem(motion) && <div className="note warn">{motionProblem(motion)}</div>}
+      {problem && <div className="note warn">{problem}</div>}
       {m.own && !motion && <OwnFields m={m} motion={m.own} starts={starts} />}
       {m.moves === 'own' && <div className="note">It turns where it is, as in the game. A copy of it stands still, but can be given another movement.</div>}
       {m.own && motion && <div className="note">It moves as in the game, where its speed or its rests differ from place to place: the numbers here are the average. They apply once you change the way, the speed or the rest.</div>}
@@ -61,6 +63,7 @@ interface Of<T> { m: SceneMarker; motion: T; starts: [MotionStart, string][] }
 
 function StartFields<T extends PathMotion | CircleMotion | FallMotion | OwnMotion>({ m, motion, starts }: Of<T>) {
   const set = useEditor((s) => s.setMotion);
+  if (starts.length < 2) return null;
   return (
     <>
       <Choice label="Starts" value={motion.start ?? 'always'} options={motion.how === 'fall' ? starts.filter(([v]) => v !== 'always') : starts} onPick={(start) => {
@@ -107,7 +110,7 @@ function PathFields({ m, motion, starts }: Of<PathMotion>) {
         );
       })}
       <div className="row-buttons"><button className="small-btn" disabled={stops.length >= MOTION_LIMITS.stops} onClick={() => put({ stops: [...stops, nextStop(stops)] }, 'Add a place')} title="Let it go on to another place">Add a place</button></div>
-      <Choice label="Then" value={motion.back} options={[['same', 'Back the same way'], ...(one ? [] : [['straight', 'Straight to the start'] as ['straight', string]]), ['jump', 'Starts over at once']]} onPick={(back) => put({ back })} />
+      <Choice label="Then" value={motion.back} options={[['same', 'Back the same way'], ...(one ? [] : [['straight', 'Straight to the start'] as ['straight', string]]), ...(m.bar ? [] : [['jump', 'Starts over at once'] as ['jump', string]])]} onPick={(back) => put({ back })} />
       <StartFields m={m} motion={motion} starts={starts} />
       <Num label="Speed" value={motion.speed} limits={MOTION_LIMITS.speed} step={50} onCommit={(speed) => put({ speed: Math.round(speed) })} />
       <Num label="Waits" unit="s" value={motion.wait} limits={MOTION_LIMITS.wait} step={0.5} onCommit={(wait) => put({ wait })} />
@@ -136,7 +139,7 @@ function CircleFields({ m, motion, starts }: Of<CircleMotion>) {
       {/* A wheel begins at its lowest point. */}
       <Choice label="Circle" value={plane} options={[['flat', 'Lies flat'], ['x', 'Stands along X'], ['z', 'Stands along Z']]} onPick={(p) => put({ plane: p, centre: p === 'flat' ? [radius, 0, 0] : [0, -radius, 0] })} />
       <Num label="Radius" value={radius} limits={[16, 16000]} step={64} onCommit={(r) => put({ centre: radius ? c.map((n) => Math.round((n * r) / radius)) as Vec3 : [r, 0, 0] })} />
-      <Num label="One round" unit="s" value={motion.time} limits={MOTION_LIMITS.time} step={0.5} onCommit={(time) => put({ time })} />
+      <Num label="One round" unit="s" value={motion.time} limits={m.bar ? barMotionLimits.time : MOTION_LIMITS.time} step={0.5} onCommit={(time) => put({ time })} />
       <label className="prop"><span className="prop-label">The other way round</span><input type="checkbox" checked={!!motion.reverse} onChange={(e) => put({ reverse: e.target.checked || undefined })} /></label>
       <StartFields m={m} motion={motion} starts={starts} />
       {m.addId && (

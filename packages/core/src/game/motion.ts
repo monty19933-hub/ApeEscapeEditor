@@ -219,21 +219,43 @@ export class Movers {
     v.setInt16(0x30, this.addEvents(chain), true);
   }
 
+  /**
+   * Let a bar go along a way (0x80089D6C). The game puts it at the next place in each of its passes, without anything in
+   * between, so it needs one for every pass. `reach`: from its place to its other end. The piece on it is drawn at its place.
+   */
+  carry(bytes: Uint8Array, reach: Vec3, way: Way): void {
+    const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), home = [0, 2, 4].map((o) => v.getInt16(o, true)) as Vec3;
+    const first = this.nodeBase + this.nodes.length, places = way.legs.reduce((n, l) => n + 2 * l.frames, 0);
+    let from = NONE;
+    for (const l of way.legs) {
+      for (let t = 1; t <= 2 * l.frames; t++) this.addNode(home, l.to.map((c, k) => Math.round(from[k] + ((c - from[k]) * t) / (2 * l.frames))) as Vec3, 1, this.nodeBase + this.nodes.length + 1, reach);
+      from = l.to;
+    }
+    const last = new DataView(this.nodes[first - this.nodeBase + places - 1].buffer);
+    last.setInt16(12, -1, true);
+    last.setInt16(14, first, true);
+    v.setUint16(0x18, 2, true);
+    v.setInt16(0x22, first, true);
+    // From these it works out where on the map it is, every pass: so far does it reach from its place.
+    reach.forEach((c, k) => v.setInt16(6 + k * 2, Math.max(v.getInt16(6 + k * 2, true), Math.abs(c)), true));
+  }
+
+  private addNode(home: Vec3, off: Vec3, frames: number, next: number, reach: Vec3 = NONE): void {
+    const r = new Uint8Array(NODE), v = new DataView(r.buffer);
+    off.forEach((c, k) => {
+      const to = home[k] + c;
+      if (Math.min(to, to + reach[k]) < -32768 || Math.max(to, to + reach[k]) > 32767) throw new Error('A piece would move out of the world of the game. Drag its purple handle closer.');
+      v.setInt16(k * 2, to, true);
+    });
+    v.setInt16(12, frames, true);
+    v.setInt16(14, next, true);
+    this.nodes.push(r);
+  }
+
   private addWay(home: Vec3, way: Way): number {
     const first = this.nodeBase + this.nodes.length;
-    const put = (p: Vec3, frames: number, next: number) => {
-      const r = new Uint8Array(NODE), v = new DataView(r.buffer);
-      p.forEach((c, k) => {
-        const to = home[k] + c;
-        if (to < -32768 || to > 32767) throw new Error('A piece would move out of the world of the game. Drag its purple handle closer.');
-        v.setInt16(k * 2, to, true);
-      });
-      v.setInt16(12, frames, true);
-      v.setInt16(14, next, true);
-      this.nodes.push(r);
-    };
-    way.legs.forEach((l, k) => put(l.to, l.frames, first + k + 1));
-    put(NONE, -1, first); // the mark: a new round begins at its place
+    way.legs.forEach((l, k) => this.addNode(home, l.to, l.frames, first + k + 1));
+    this.addNode(home, NONE, -1, first); // the mark: a new round begins at its place
     return first;
   }
 

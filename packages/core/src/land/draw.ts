@@ -541,7 +541,7 @@ export function redraw(land: LandEdit, before: LandPlan, after: LandPlan, edits:
     // Pieces of one thing go together.
     const main = e.kind === 'scenery' ? scenery.get(e.id.replace(/^(land-s\d+)-\d+$/, '$1')) ?? e : e;
     // What crosses water or a pit keeps its height, whatever is drawn below it.
-    if (e.kind === 'scenery' && e.motion && overNothing(before, e.pos)) { if (overRim(after, e.pos)) moved.push([e, null]); continue; }
+    if ((e.kind === 'bar' || (e.kind === 'scenery' && e.motion)) && overNothing(before, e.pos)) { if (overRim(after, e.pos)) moved.push([e, null]); continue; }
     const to = carried(before, after, main.pos, e.kind === 'item');
     if (to === null) moved.push([e, null]);
     else if (to) moved.push([e, { ...e, pos: [e.pos[0], e.pos[1] + to[1] - main.pos[1], e.pos[2]] }]);
