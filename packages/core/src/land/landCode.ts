@@ -18,9 +18,9 @@ export interface LandWish { seed: number; shape: LandShape; world: LandWorld; si
 
 /**
  * Versions 3 to 8 lie between the two versions of mix codes (mixCode.ts), so that neither is taken for the other.
- * 3: land that could have places nobody gets out of. 4: none of those.
+ * 3: land that could have places nobody gets out of. 4: none of those. 5: with platforms that move.
  */
-const VERSION = 4, FIRST = 3, SEEDS = 1 << 20, SHAPES = 12, WORLDS = 22;
+const VERSION = 5, FIRST = 3, SEEDS = 1 << 20, SHAPES = 12, WORLDS = 22;
 
 export function landCode(w: LandWish): string {
   const head = (((VERSION * WORLDS + LAND_WORLDS.indexOf(w.world)) * SHAPES + LAND_SHAPES.indexOf(w.shape)) * 4 + LAND_SIZES.indexOf(w.size)) * 3 + LAND_LEVELS.indexOf(w.level);

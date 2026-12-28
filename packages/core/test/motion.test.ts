@@ -13,6 +13,20 @@ describe('ways of moving things', () => {
     expect(roundTime(w)).toBe(4);
     expect([0, 0.5, 1.5, 2.5, 3.5, 4.5].map((t) => placeAt(w, t)[1])).toEqual([0, -450, -900, -450, 0, -450]);
   });
+  it('never shove whoever stands under a lift, at any pace and height', () => {
+    let slower = 0;
+    for (let up = 128; up <= 1536; up += 16) for (let speed = 100; speed <= 1500; speed += 50) {
+      const { legs } = wayOf({ ...lift, stops: [[0, -up, 0]], speed, wait: 0 }), plain = Math.max(1, Math.round((up / speed) * 15));
+      // As the game divides: 30 passes a second, two for each fifteenth. Its underside, from the ground it stands on.
+      for (const [k, l] of legs.entries()) for (let t = 0; t <= 2 * l.frames; t++) {
+        const y = k ? up - Math.trunc((up * t) / (2 * l.frames)) : -Math.trunc((-up * t) / (2 * l.frames));
+        expect(speed < 400 ? [123] : [122, 123], `${up} at ${speed}`).not.toContain(y);
+      }
+      expect(legs[0].frames - plain).toBeLessThanOrEqual(6);
+      if (legs[0].frames !== plain) slower++;
+    }
+    expect(slower).toBeGreaterThan(50);
+  });
   it('go round, back the same way, or start again', () => {
     const stops: Vec3[] = [[600, 0, 0], [600, 0, 800]], m = { how: 'path', stops, speed: 600, wait: 0 } as const;
     expect(wayOf({ ...m, back: 'straight' }).legs.map((l) => l.to)).toEqual([...stops, [0, 0, 0]]);
@@ -97,7 +111,8 @@ describe.skipIf(!haveSource)('moving things in the levels', () => {
     const kinds = (id: number) => room(id).instances.flatMap((i) => { const m = pieceMotion(room(id), i.index); return m && !m.way && m.motion ? [m.motion] : []; });
     expect(kinds(0x4b)).toEqual([{ how: 'fall', start: 'step', delay: 0.7, back: 7680 }]);
     expect([kinds(0x0b), kinds(0x0f)]).toEqual([[{ how: 'push' }], [{ how: 'push' }]]);
-    expect([ways, whole, even]).toEqual([157, 142, 38]);
+    // One of them would shove Spike aside at its pace (`pressesFairly`), so words make it a little slower. Copies keep its own.
+    expect([ways, whole, even]).toEqual([157, 142, 37]);
   });
 
   it('lets a new box and a new piece go to and fro', () => {

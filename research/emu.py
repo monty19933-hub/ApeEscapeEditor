@@ -668,14 +668,19 @@ class Emu:
         if not self.holding:
             seen = self._peek(TICK_SEEN)
 
-            look = [time.time() + 0.5]
+            look, last = [time.time() + 0.5], [None]
 
             def held():
                 if self._peek(TICK_COUNT):
                     self.poke(TICK_COUNT, bytes(4))
                     return False
-                if self._peek(TICK_SEEN) != seen:
-                    return True
+                now = self._peek(TICK_SEEN)
+                if now != seen:
+                    # Twice the same: the game may just have been taking one off the old count.
+                    if now == last[0]:
+                        return True
+                    last[0] = now
+                    return False
                 # Let go and held again before the emulator noticed: then it has been waiting there all along.
                 if time.time() > look[0]:
                     look[0] = time.time() + 0.5
@@ -689,7 +694,8 @@ class Emu:
         if n > 0:
             to = (self._peek(TICK_SEEN) + n) & 0xFFFFFFFF
             self.poke(TICK_COUNT, struct.pack("<I", n))
-            self._until(lambda: self._peek(TICK_SEEN) == to, stall, "%d of %d ticks left" % (self._peek(TICK_COUNT), n))
+            # Not "==": on a busy computer this look can come late, and the game may be one pass further already.
+            self._until(lambda: (self._peek(TICK_SEEN) - to) & 0xFFFFFFFF < 0x80000000, stall, "%d ticks" % n)
 
     def set_buttons(self, mask):
         """Force the game's decoded pad-1 'held' word to `mask` (PADxxx bits): instead of
@@ -791,11 +797,15 @@ def warp_to_area(emu, area, entrance=0, timeout=60):
             return True
         return False
 
+    start = emu.r16(AREA_ID)
     emu.add_bp(SET_MODE, on_setmode)
     emu.write_mem(EXIT_CHECK, struct.pack("<II", 0x03E00008, 0x24020000 | val))
     try:
         end = time.time() + timeout
         while "restored" not in st:
+            # On a busy computer the message about that stop can get lost. The game is in the new room all the same.
+            if emu.ram is not None and start != area and emu.r16(AREA_ID) == area and emu.r16(GAME_MODE) & 0xFF in (3, 4, 5):
+                break
             if time.time() > end:
                 raise TimeoutError("warp to %#x: SetGameMode(2) never called" % area)
             emu.run(0.25)

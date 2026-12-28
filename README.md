@@ -34,7 +34,7 @@ To play what you build you need an emulator such as [DuckStation](https://www.du
 * **Make a level from nothing,** with collision boxes, slippery ground, pits and platforms.
 * **Randomizer:** mixes monkeys, colours, weapons, pickups, enemies, skies and the order of the levels, for the whole game or one level. A short code brings the same mix back.
 * **Put the levels in another order** by dragging them. Spike still learns each gadget before he needs it.
-* **Random levels:** completely new hills, water, bridges and ways for one level or the whole game (74 rooms), in 21 styles. Also with a code to share.
+* **Random levels:** completely new hills, water, bridges, ways, lifts and ferries for one level or the whole game (74 rooms), in 21 styles. Also with a code to share.
 * **Draw land by hand:** raise, lower, slope, bridge, water, pit, rock, path.
 * **Textures:** export a picture, paint it, put it back.
 * Undo for everything, saving by itself, backups, and a clear message before building if something cannot work.

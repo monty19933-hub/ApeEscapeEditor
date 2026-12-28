@@ -17,6 +17,7 @@ A build runs in two stages: `landLevel` (build.ts) turns room + land into a comp
 | `paths.ts` | the network of path points for monkeys |
 | `pictures.ts`, `themes.ts` | 21 styles from pictures the game uses together; edges between two grounds are put together from both |
 | `props.ts`, `worlds.ts`, `furnish.ts` | 136 pieces of scenery from the game's rooms, which of them belong together, and where they stand |
+| `movers.ts` | platforms that move: where lifts and ferries fit, and which pieces of the game they are (§3a) |
 | `draw.ts` | the pencil: strokes on the map, and making everything around them fit again |
 | `slits.ts` | finds places that only scenery closes off, and takes the smallest piece away |
 | `scenes.ts` | the camera scenes that a room's program shows |
@@ -25,7 +26,7 @@ A build runs in two stages: `landLevel` (build.ts) turns room + land into a comp
 | `generate.ts` | from a wish (seed, kind, style, size, difficulty) to edits; `LandMaker` |
 | `landCode.ts` | the code of a wish, `XXXX-XXXX` |
 
-`LandMaker.room` compiles what it made and, if it does not fit, takes scenery away and tries smaller land, up to six rounds. The same wish always gives the same edits; a test watches this with a fixed hash. **When the rolling changes, `VERSION` in `landCode.ts` has to go up**, so that old codes are refused instead of giving another level. Versions from 3 on keep clear of the randomizer's codes. Now 4: since the rules against traps (§3) the same dice give other land.
+`LandMaker.room` compiles what it made and, if it does not fit, takes scenery away and tries smaller land, up to six rounds. The same wish always gives the same edits; a test watches this with a fixed hash. **When the rolling changes, `VERSION` in `landCode.ts` has to go up**, so that old codes are refused instead of giving another level. Versions from 3 on keep clear of the randomizer's codes. 4 came with the rules against traps (§3), 5 with platforms that move (§3a): the same dice give other land since.
 
 74 rooms can be made anew: 63 ordinary ones, the two races ([races.md](races.md)) and nine rooms of Specter's last levels (`48`, `4D`–`52`, `54`, `55`; what the story needs from them: [story-events.md](story-events.md)). Bosses, rides, training rooms and the Time Station keep their land and can get new colours (§5). The four demo rooms stay as they are.
 
@@ -60,6 +61,18 @@ A build runs in two stages: `landLevel` (build.ts) turns room + land into a comp
 * The bed of the open sea rises to the surface at the edge of the map, or one looks past its end through the water into nothing (seen in the game in room 0x28).
 * Trees stand in groups at the foot of rock, stones where a cliff begins, large things in the open; nothing stands in a way out or on the only path.
 * No two levels of a random game have the same name, and with style "Any" none have the same style.
+
+## 3a. Platforms that move (`movers.ts`)
+
+One to four in a room, except in races and on empty land: lifts up a wall one would otherwise walk around, ferries over water or a pit, and in most rooms a rock with a life or a big chip on it that only a platform leads to. How they move: [moving-things.md §7](moving-things.md). 17 platforms of the game are used, one kind per room, chosen by style; the wooden and the stone one take little space and are tried when the others do not fit.
+
+* **Nobody needs one.** Everything but the treasure can be reached on foot, also while every lift is down and in the way. Decorations and pickups keep to that: they never close the way around a lift.
+* **One gets on.** A lift covers the ground it stands on, so beside it there has to be ground at most 290 below its top (a jump is 338). On a ledge with steps on all sides it was 384 (found in room 0x02).
+* **Nobody gets stuck.** `pitfalls` knows the platforms as ways to and fro; without that way there is always another one, or a jump down.
+* **The solid part is 128 thick, and a lift stands on level ground** — C, G. Then whoever stands under it is set on top when it comes down, unharmed; why, and what happens otherwise: [moving-things.md §7](moving-things.md). The 2 × 2 cells under a lift are made level (they differ by at most 96 before). With 256 Spike was shoved aside by up to 768 or pressed into a wall, which cost all five cookies at once (rooms 0x06, 0x08). On ground that rises by only 13 to 112 under the lift the same happened to 128 ones (rooms 0x01, 0x03, 0x0A, 0x38). Pieces that look thicker sink into the ground.
+* **Ferries stay 120 above the water with their underside** — G. A swimmer reaches 100 above the surface. A ferry that touches one presses them under and against the bank, which was the end every time (room 0x3C, five spots of nine). Now they swim through below it.
+* No enemy stands near the places where one waits (as beside bridges, §3), and platforms keep 6 cells apart.
+* Land drawn by hand: a lift goes up and down with its ground, a ferry keeps its height whatever is drawn below it.
 
 ## 4. Drawing land by hand
 

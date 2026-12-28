@@ -798,9 +798,9 @@ const FOUR: readonly Cell[] = [[-1, -1], [0, -1], [-1, 0], [0, 0]];
 
 /**
  * Every place where whoever comes from `from` would be stuck. Falling out of the room does not count: that takes one back to the start.
- * `tight`: cells with something in them that one may or may not get past.
+ * `tight`: cells with something in them that one may or may not get past. `rides`: pairs of cells a platform goes to and fro between.
  */
-export function pitfalls(plan: LandPlan, from: Cell, tight: ReadonlySet<number> = new Set()): Pitfall[] {
+export function pitfalls(plan: LandPlan, from: Cell, tight: ReadonlySet<number> = new Set(), rides: readonly (readonly [number, number])[] = []): Pitfall[] {
   const { w, h } = plan, n = w * h, inside = (x: number, z: number) => x >= 0 && z >= 0 && x < w && z < h;
   // Two places in every cell: on top (i), and in the water or below a bridge (n + i).
   const top = new Uint8Array(n), low = new Float64Array(n).fill(NaN), wet = new Uint8Array(n), steep = new Float64Array(n).fill(NaN);
@@ -837,6 +837,7 @@ export function pitfalls(plan: LandPlan, from: Cell, tight: ReadonlySet<number> 
       if (!tight.has(i) && !tight.has(j)) back[b * n + j].push(a * n + i);
     }
   }
+  for (const [i, j] of rides) for (const ways of [on, back]) { ways[i].push(j); ways[j].push(i); }
   const all = (ways: number[][]) => { const seen = new Uint8Array(n * 2), todo = [from[1] * w + from[0]]; seen[todo[0]] = 1; for (const k of todo) for (const q of ways[k]) if (!seen[q]) { seen[q] = 1; todo.push(q); } return seen; };
   const there = all(on), home = all(back), out: Pitfall[] = [];
   for (let k = 0; k < n * 2; k++) if (there[k] && !home[k] && !tight.has(k % n)) out.push({ cell: [(k % n) % w, Math.floor((k % n) / w)], low: k >= n });

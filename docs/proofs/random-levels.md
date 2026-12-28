@@ -71,6 +71,27 @@ Playing with **all** the monkeys a level asks for, Spike fell into a narrow slot
 
 Both are corrected, and tests keep them from coming back. Afterwards the search was run on four whole random games (296 rooms). It named 12 places: the three larger ones were tried in the game and can be left, the others are single points or gaps of 32 units, too narrow for Spike. The corrections changed the land of six rooms (`0B`, `20`, `27`, `33`, `38`, `3E`): every monkey in them was caught again, and the game went on each time. The other rooms only lost their funnels; what is written above about them was tried before.
 
+## Platforms that move (version 1.5)
+
+Two whole games of version 1.5 (seeds 4711 and 20260, everything on *Any*; 148 rooms with new land, 174 platforms, [pictures](phase11-random-platforms.jpg)), 2026-12-27:
+
+| | |
+|---|---|
+| rides | On all 174 Spike gets on with stick and jump button from a place one reaches on foot, is carried to the end, and gets off there. 171 at the first go, the other three in a second run, because the script had aimed its jump badly |
+| under them | He stood under and beside all 64 lifts that always move (nine spots each, 576 in all) and under the 70 that wait for him as they came back down (five spots each, 350 in all): nobody was crushed |
+| in the water | Nine spots each in the way of a ferry in rooms `3C`, `36` and `52`: it passes above him |
+| on foot | Four whole games worked out on a grid of 128 (244 rooms with platforms): every monkey, start and exit is reached with all lifts closed |
+| traps | The finished collision data of both games: nine places. The four larger ones were tried in the game, one jump leads out |
+| played through | Seed 4711 by a script with stick and buttons, in two runs. First from New Game: 20 levels, six training rooms, both races, two bosses and most of Specter's Land, 140 monkeys, none with help, one life lost. In room `50` that life was lost on the way to a door, and the script took it for having gone through. A second run started one room earlier, in `52`, with the story set to that point, and played on to the credits without losing a life; the last three monkeys were caught there too |
+
+Not tested: the second game was not played through, only its platforms. No person has played either.
+
+What went wrong before that, each seen in the game and corrected:
+
+* **Lifts that killed whoever stood under them.** Three causes, all explained by the game's own code ([moving-things.md §7](../re/moving-things.md)): too thick, ground that rises under the lift, and a pace at which the underside is at exactly one height. The last one also concerned lifts made by hand; the build now avoids it for them too.
+* A ferry that pressed swimmers against the bank.
+* A lift on a ledge that nobody could get onto (room `02`), and a decoration that closed the way around one, so that a monkey was out of reach (room `2F`).
+
 ## Sound
 
 The test emulator plays nothing aloud, but it can write its sound to a file (`research/soundtap.c`). Five rooms (`01`, `06`, `18`, `29`, `3F`) of the original and of the random game were recorded, 14 to 16 seconds each: the same music plays (the waveforms agree by 0.74 to 0.94; with another room's music by about 0.1, once by 0.7) and as loud as before (within 1.3 dB). Nobody has listened to a whole game.

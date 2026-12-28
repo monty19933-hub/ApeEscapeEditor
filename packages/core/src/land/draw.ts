@@ -498,6 +498,10 @@ function surfaceAt(p: LandPlan, pos: Vec3): number | undefined {
   return (c[0] * (1 - u) + c[1] * u) * (1 - v) + (c[2] * (1 - u) + c[3] * u) * v;
 }
 
+const kindAt = (p: LandPlan, pos: Vec3): Kind | undefined => { const [x, z] = cellAt(p, pos[0], pos[2]); return x < 0 || z < 0 || x >= p.w || z >= p.h ? undefined : p.kind[z * p.w + x]; };
+const overNothing = (p: LandPlan, pos: Vec3) => [Kind.liquid, Kind.empty].includes(kindAt(p, pos)!);
+const overRim = (p: LandPlan, pos: Vec3) => kindAt(p, pos) === Kind.rim;
+
 /** Where a room's own land may be drawn on. */
 export function landPlace(land: Pick<LandEdit, 'theme' | 'starts' | 'exits' | 'finish'>, p: LandPlan): LandPlace {
   const first = land.starts.find((s) => s.index === 0) ?? land.starts[0], { finish } = land, locked = lockedCells(p, [...land.starts, ...land.exits]);
@@ -536,6 +540,8 @@ export function redraw(land: LandEdit, before: LandPlan, after: LandPlan, edits:
     if (e.type !== 'add' || !('pos' in e)) continue;
     // Pieces of one thing go together.
     const main = e.kind === 'scenery' ? scenery.get(e.id.replace(/^(land-s\d+)-\d+$/, '$1')) ?? e : e;
+    // What crosses water or a pit keeps its height, whatever is drawn below it.
+    if (e.kind === 'scenery' && e.motion && overNothing(before, e.pos)) { if (overRim(after, e.pos)) moved.push([e, null]); continue; }
     const to = carried(before, after, main.pos, e.kind === 'item');
     if (to === null) moved.push([e, null]);
     else if (to) moved.push([e, { ...e, pos: [e.pos[0], e.pos[1] + to[1] - main.pos[1], e.pos[2]] }]);

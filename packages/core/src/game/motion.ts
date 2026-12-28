@@ -72,6 +72,21 @@ export function onCircle({ centre: c, plane, reverse }: CircleMotion, part: numb
   return out;
 }
 
+/**
+ * Whoever stands under a lift is pressed down by it, harmlessly, while it comes down through them. How deep, the game
+ * measures from 123 above Spike's feet (half his height, less the 5 he sinks each pass). If the underside is exactly
+ * there in some pass, that is 0, and he is shoved aside instead, which kills him at a wall. The unit below is kept free
+ * too where that is possible: slow lifts pass nearly every one.
+ */
+const SHOVES = [[122, 123], [123]];
+
+/** Whether a lift avoids that on its way between two places, if its lower one is on the ground. */
+function pressesFairly(from: Vec3, to: Vec3, frames: number, shoves: number[]): boolean {
+  const low = Math.max(from[1], to[1]), up = to[1] - from[1];
+  for (let t = 1; t < 2 * frames; t++) if (shoves.includes(low - from[1] - Math.trunc((up * t) / (2 * frames)))) return false;
+  return true;
+}
+
 /** The way of something that goes to and fro or round, as the game walks it. */
 export function wayOf(m: Motion): Way {
   if (m.how === 'own') return m.way;
@@ -91,7 +106,10 @@ export function wayOf(m: Motion): Way {
   const rest = () => { if (wait) legs.push({ to: at, frames: wait }); };
   const go = (to: Vec3) => {
     if (same(at, to)) return;
-    legs.push({ to, frames: Math.max(1, Math.round((far(at, to) / m.speed) * PATH_RATE)) });
+    let frames = Math.max(1, Math.round((far(at, to) / m.speed) * PATH_RATE));
+    // Straight up or down: a little slower where the pace would shove Spike aside.
+    if (at[0] === to[0] && at[2] === to[2]) frames = SHOVES.flatMap((s) => [0, 1, 2, 3, 4, 5, 6].map((k) => frames + k).filter((f) => pressesFairly(at, to, f, s)))[0] ?? frames;
+    legs.push({ to, frames });
     at = to;
     rest();
   };

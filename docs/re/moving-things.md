@@ -108,6 +108,24 @@ Rules that follow from the program, each found the hard way:
 * **What falls or is pushed has to be a single volume.** Two would rest on each other, and only one would be pushed.
 * A block that lies inside another solid volume cannot fall.
 
+* **What a lift does to Spike under it.** Every pass the walls act first (`0x80073450`, boxes from `0x800736A0`), then the ground sets his height
+  (`0x80072DC4`). For a box that reaches into his body, `0x800739FC` chooses between two answers (C). His feet are at y, his head 256 (`+0x22`)
+  higher:
+  * its underside is above his feet, and it holds his head or is wholly inside his body: he is only pressed **down** onto the ground;
+  * anything else: he is shoved **aside**, out of the box.
+
+  When its underside has come down to his feet, the ground, looked for from 128 above them (`0x80043400`), is the top of the box, if that is not
+  higher, and he stands on it. If the ground sets him more than 255 higher in one pass, he is put back and hurt with 5 (`0x8005E6F0`), which is
+  all he has. Shoved into a wall, the ground found is the top of that wall: in room 0x0A of a random game he was moved by 576 and "stood" 4707
+  higher. So three things kill at a wall, all seen in the game and gone since they are avoided (G):
+  * a solid part thicker than 128;
+  * a lift that sinks below his feet, because the ground under it rises (by 13 was enough);
+  * bad timing: the depth of the press is measured from 123 above his feet (128 less the 5 he sinks each pass). If the underside is
+    exactly there in one pass, the depth is 0, and that counts as "aside". One in twelve paces hits it; one original platform of the game does.
+    `wayOf` therefore makes such a lift 1/15 second slower (`SHOVES` in `motion.ts`).
+
+  A swimmer whom a platform presses against a bank goes the same way (G, room 0x3C).
+
 (G: six new things in room 0x02 and two in 0x03, every pass compared with the calculation: 0 differences in 150, 150, 100, 150 and 60
 passes. The lift waits, goes with Spike, and stops at its start when he has left. The trap shakes, falls with its picture, lies at the
 first ground and is back once he is far away. The wheel starts when he is within 1,500 units, picture and collision together)

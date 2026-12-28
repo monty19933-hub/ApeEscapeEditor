@@ -159,22 +159,27 @@ What to know:
 
 ## 15. Or let whole levels grow
 
-**🗺️ Random Levels** at the top makes completely new levels: new hills, rocks, water and ways, with trees, monkeys, enemies and pickups on them.
+**🗺️ Random Levels** at the top makes completely new levels: new hills, rocks, water and ways, with trees, monkeys, enemies, pickups and moving platforms on them.
 
 ![A whole game of new levels](images/15-random-levels.jpg)
 
 1. **This level** makes the open level anew, **The whole game** all levels you tick.
 2. Choose the kind of level (valley, islands, canyon, mountain…), whose style it has, the size and the difficulty. Or leave everything at **Any**.
-3. Press **Make it!** Each new room appears with a small map: yellow is where Spike starts, orange are monkeys, blue are the ways to other rooms.
+3. Press **Make it!** Each new room appears with a small map: yellow is where Spike starts, orange are monkeys, blue are the ways to other rooms, purple are platforms that move: a line for a ferry, an arrow for a lift.
 4. Don't like one? **Another way** makes only that room again. **Show** opens it in the editor.
 
 ![The same new level in the editor and in the game](images/15-new-level.jpg)
+
+Lifts and ferries in new levels, each in the style of its level:
+
+![Twelve lifts and ferries in random levels, in the game](../proofs/phase11-random-platforms.jpg)
 
 What to know:
 
 - Everything on the land can be moved, changed, deleted and added to, as in any level. Hills, walls and water are drawn with the pencil (next chapter).
 - The code brings back exactly the same levels, for you or for a friend. If you change a level by hand, share the project instead.
-- Every monkey, pickup and way out can be reached on foot, and the ways between rooms lead where they always did.
+- Every monkey and every way out can be reached on foot, and the ways between rooms lead where they always did.
+- Lifts and ferries are shortcuts: you can always walk instead. Only a rock with a big chip or a life on top now and then needs one. Click a platform to change where it goes, how fast it is, or to let it stand still (chapter 18).
 - On islands over a pit monkeys attack less, because a shove costs a life there. You can change that with their temper sliders.
 - Jake’s two races get new tracks, and most rooms of Specter’s last levels new land. Bosses, rides, training rooms and the Time Station keep their land, because what happens there is tied to it. They get new colours instead (chapter 17), and where there is room a new sky and a few plants. If you have placed something in such a room yourself, it only gets the colours.
 - The game shows the new names of the levels on its own screens.
@@ -233,6 +238,7 @@ What to know:
 
 - The platforms of the original levels can be changed the same way. **Original movement** brings the game's own back.
 - **Falls** and **Can be pushed** are only offered for things that can do it: those whose collision is a single box.
+- A lift can come down on Spike. Put it on level ground and use a flat piece (at most 128 thick): then he ends up on top. A thick one, or one that sinks into a slope, can crush him against a wall.
 - A platform that starts when Spike steps on it finishes its round and waits at its start again once he is off.
 - Spike cannot pull a block. Where it could end up in a corner, leave another way.
 - Pieces of an original level that have no collision of their own cannot be set moving, but copies of them can.

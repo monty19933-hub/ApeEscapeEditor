@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { LAND_LEVELS, LAND_SHAPES, LAND_SIZES, LAND_WORLDS, type LandLevel, type LandShape, type LandSize, type LandWish, type LandWorld, landCode, randomLandSeed, readLandCode } from '@aee/core/src/land/landCode';
 import { Kind, SECOND, cellAt, standing, unpackPlan } from '@aee/core/src/land/plan';
 import { WORLDS } from '@aee/core/src/land/worlds';
-import type { AreaSummary, LandEdit, LandResult, StageSummary } from '@shared/api';
+import type { AddSceneryEdit, AreaSummary, LandEdit, LandResult, StageSummary } from '@shared/api';
+import { wayOf } from '@aee/core/src/game/motion';
 import { type Edits, errorText, landIn, lookKey, roomLabel, roomsWithOwn, stageLabel, useEditor } from '../state/store';
 
 const SHAPES: Record<LandShape, string> = {
@@ -23,8 +24,11 @@ const COLOURS: Record<string, [string, string, string, string]> = {
 const shade = (hex: string, by: number) => `rgb(${[1, 3, 5].map((i) => Math.max(0, Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * by)))).join()})`;
 
 const PX = 5;
-/** The land from above: the higher the lighter; where one arrives, the ways out, and the monkeys. */
-function LandMap({ land }: { land: LandEdit }) {
+/** What moves by itself on the land of a room: lifts and ferries. */
+const ridesIn = (edits: Edits, area: number) => Object.values(edits).filter((e): e is AddSceneryEdit => e.type === 'add' && e.kind === 'scenery' && e.area === area && !!e.motion && wayOf(e.motion).legs.length > 0);
+
+/** The land from above: the higher the lighter; where one arrives, the ways out, the monkeys and what moves. */
+function LandMap({ land, rides }: { land: LandEdit; rides: AddSceneryEdit[] }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const plan = useMemo(() => unpackPlan(land.plan), [land.plan]);
   useEffect(() => {
@@ -46,12 +50,22 @@ function LandMap({ land }: { land: LandEdit }) {
       }
     }
     const dot = (x: number, z: number, r: number, colour: string) => { c.beginPath(); c.arc(x * PX + PX / 2, z * PX + PX / 2, r, 0, 7); c.fillStyle = colour; c.fill(); c.lineWidth = 1; c.strokeStyle = '#0a0d1f'; c.stroke(); };
+    // Ferries as lines from one end to the other, lifts as little arrows.
+    for (const e of rides) {
+      const px = (v: number, side: number) => ((v + side * 256) / 512) * PX, way = [[0, 0, 0], ...wayOf(e.motion!).legs.map((l) => l.to)].map(([a, , b]) => [px(e.pos[0] + a, plan.w), px(e.pos[2] + b, plan.h)]);
+      const [x, z] = way[0], still = way.every(([a, b]) => Math.hypot(a - x, b - z) < 2);
+      for (const [wide, colour] of [[4, '#0a0d1f'], [2, '#c78bff']] as const) {
+        c.beginPath();
+        if (still) { c.moveTo(x - 3.5, z + 1); c.lineTo(x, z - 3); c.lineTo(x + 3.5, z + 1); c.moveTo(x, z - 3); c.lineTo(x, z + 4.5); } else way.forEach(([a, b], k) => (k ? c.lineTo(a, b) : c.moveTo(a, b)));
+        c.lineWidth = wide; c.lineCap = c.lineJoin = 'round'; c.strokeStyle = colour; c.stroke();
+      }
+    }
     plan.homes.forEach(([x, z]) => dot(x, z, 2.6, '#ff9640'));
     for (const e of land.exits) if (e.pos[1] < 20000) dot(...cellAt(plan, e.pos[0], e.pos[2]), 3, '#50dcff');
     const start = land.starts.find((s) => s.index === 0);
     if (start) dot(...cellAt(plan, start.pos[0], start.pos[2]), 3.6, '#ffd84a');
-  }, [land, plan]);
-  return <canvas ref={ref} width={plan.w * PX} height={plan.h * PX} className="land-map" title="Yellow: where Spike arrives. Blue: ways to other rooms. Orange: monkeys." />;
+  }, [land, plan, rides]);
+  return <canvas ref={ref} width={plan.w * PX} height={plan.h * PX} className="land-map" title="Yellow: where Spike arrives. Blue: ways to other rooms. Orange: monkeys. Purple: platforms that move." />;
 }
 
 const madeBy = (edits: Edits, area: number): string | undefined => ((landIn(edits, area) ?? edits[lookKey(area)]) as { made?: string } | undefined)?.made;
@@ -166,7 +180,7 @@ function RandomLevelsWindow({ mode, drawing }: { mode: 'level' | 'game'; drawing
     <div className="dialog-back" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) close(); }}>
       <div className="dialog land" role="dialog" aria-label="Random levels" tabIndex={-1} ref={card} onKeyDown={(e) => { if (e.key === 'Escape' && !busy) close(); e.stopPropagation(); }}>
         <h2>🗺️ Random levels</h2>
-        <p className="dim">Grows completely new levels: new land with its own ways, trees, monkeys, enemies and pickups. The same code always grows the same ones.</p>
+        <p className="dim">Grows completely new levels: new land with its own ways, trees, monkeys, enemies, pickups and moving platforms. The same code always grows the same ones.</p>
         {drawing && !done && <p className="mix-note">The land of the original rooms is made of finished pieces and cannot be drawn on. Start with empty land in this room, or with a random level, and draw hills, walls and water on it.</p>}
         <div className="land-modes" role="tablist">
           <button role="tab" aria-selected={mode === 'level'} className={mode === 'level' ? 'on' : ''} disabled={busy} onClick={() => { setMode('level'); setDone(null); }}>This level</button>
@@ -211,7 +225,7 @@ function RandomLevelsWindow({ mode, drawing }: { mode: 'level' | 'game'; drawing
         )}
         {!busy && shown.length > 0 && (
           <div className="land-cards">
-            {shown.flatMap(({ stage, rooms }) => rooms.map((a) => <LandCard key={a.id} stage={stage} a={a} land={landIn(edits, a.id)!} onShow={() => show(a.id)} onAnother={() => another(a.id)} />))}
+            {shown.flatMap(({ stage, rooms }) => rooms.map((a) => <LandCard key={a.id} stage={stage} a={a} land={landIn(edits, a.id)!} edits={edits} onShow={() => show(a.id)} onAnother={() => another(a.id)} />))}
           </div>
         )}
         <div className="dialog-buttons">
@@ -257,14 +271,16 @@ function GameList({ stages, stay, own, set, colours, setColours }: { stages: { s
   );
 }
 
-function LandCard({ stage, a, land, onShow, onAnother }: { stage: StageSummary; a: AreaSummary; land: LandEdit; onShow(): void; onAnother(): void }) {
+function LandCard({ stage, a, land, edits, onShow, onAnother }: { stage: StageSummary; a: AreaSummary; land: LandEdit; edits: Edits; onShow(): void; onAnother(): void }) {
+  const rides = useMemo(() => ridesIn(edits, a.id), [edits, a.id]);
   return (
     <div className="land-card">
-      <LandMap land={land} />
+      <LandMap land={land} rides={rides} />
       <div className="land-about">
         <b>{land.name}{stage.areas.length > 1 && `, Room ${a.room}`}</b>
         <small>{WORLDS[land.theme]?.name}</small>
         <small className="dim">instead of {stage.name ?? `Stage ${stage.stageNumber}`}</small>
+        {rides.length > 0 && <small className="dim">{rides.length === 1 ? '1 moving platform' : `${rides.length} moving platforms`}</small>}
         <span className="land-buttons">
           <button className="small-btn" onClick={onShow}>Show</button>
           <button className="small-btn" title="Make only this room anew, in the same style" onClick={onAnother}>Another way</button>

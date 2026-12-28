@@ -479,8 +479,12 @@ def door(p, to, seconds=90):
     here = p.area; p.settle('the room', lambda: p.mode in bosses.ONFOOT and not G.dialog_open(p.e), 40); x = next(x for x in p.rooms[here].exits if x['to'] == to)
     for _ in range(4):
         p.exact(True); p.steer = G.Steer(p.e); r = p.go(lambda: x['pos'], here, seconds, near=20)
-        if p.area != here or r is None or p.settle('the door', lambda: p.area != here, 6):
+        if p.area != here or (r is not None and p.settle('the door', lambda: p.area != here, 6)):
             break
+        if r is None:                                    # he fell, and starts again at the way in; or the door has just opened
+            p.exact(False)
+            if not p.settle('another start', lambda: p.area != here or p.mode in bosses.ONFOOT, 40) or p.area != here:
+                break
         p.say(f'   did not get to the door ({r}), now at {[round(v) for v in G.player_pos(p.e)]}'); p.pic('stuck')
     p.exact(False)
 

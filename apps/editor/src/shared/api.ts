@@ -346,7 +346,7 @@ export interface MadeLand {
   /** Style and kind of land (`LAND_WORLDS`, `LAND_SHAPES` in core). */
   world: string;
   shape: string;
-  counts: { monkeys: number; pickups: number; enemies: number; scenery: number };
+  counts: { monkeys: number; pickups: number; enemies: number; scenery: number; platforms: number };
 }
 export interface LandResult {
   rooms: MadeLand[];

@@ -6,6 +6,7 @@
 import type { Vec3 } from '../formats/level.js';
 import type { Dice } from '../project/dice.js';
 import { rolling } from './mesh.js';
+import type { Mover } from './movers.js';
 import { AWAY, BUSY, CELL, Kind, LandPlan, SECOND, STEP, cutOf, groundMiddle, middle, standing } from './plan.js';
 import { type Prop, PROPS } from './props.js';
 import { type Site, across, reach } from './shape.js';
@@ -61,7 +62,7 @@ export function groundAt(p: LandPlan, px: number, pz: number, bare = false): num
 }
 
 /** Changes the plan: homes, paths, shade under trees, cells that are taken. */
-export function furnish(site: Site, world: World, want: Wanted, d: Dice, streets = false): Furniture {
+export function furnish(site: Site, world: World, want: Wanted, d: Dice, streets = false, movers: readonly Mover[] = []): Furniture {
   const { plan, steps, clear, lev } = site, { w, h } = plan, n = rolling(d.below(1 << 20));
   const id = (x: number, z: number) => z * w + x, inside = (x: number, z: number) => x >= 0 && z >= 0 && x < w && z < h;
   const cells: Cell[] = [];
@@ -108,7 +109,9 @@ export function furnish(site: Site, world: World, want: Wanted, d: Dice, streets
   // --- the ways ----------------------------------------------------------------------------------
   const from = site.start, before = new Int32Array(w * h).fill(-1), order: Cell[] = [from];
   before[id(...from)] = id(...from);
-  for (const c of order) for (const dir of [0, 1, 2, 3]) { const next = across(plan, ...c, dir); if (next && before[id(...next)] < 0) { before[id(...next)] = id(...c); order.push(next); } }
+  // A lift stands in the way half of the time: ways lead around it, and those around it stay open.
+  const lifts = new Set(movers.flatMap((m) => (m.what === 'lift' ? m.lane : [])).map((c) => id(...c)));
+  for (const c of order) for (const dir of [0, 1, 2, 3]) { const next = across(plan, ...c, dir); if (next && before[id(...next)] < 0 && !lifts.has(id(...next))) { before[id(...next)] = id(...c); order.push(next); } }
   const wayTo = ([x, z]: Cell): Cell[] => {
     const out: Cell[] = [];
     for (let i = id(x, z); before[i] >= 0; i = before[i]) { out.push([i % w, Math.floor(i / w)]); if (before[i] === i) break; }
@@ -145,9 +148,9 @@ export function furnish(site: Site, world: World, want: Wanted, d: Dice, streets
   /** Whether everything can still be reached if these cells are full. */
   const passable = (more: number[]) => {
     const p: LandPlan = { ...plan, kind: plan.kind.slice() };
-    for (const i of [...blocked, ...more]) p.kind[i] = Kind.empty;
+    for (const i of [...blocked, ...more, ...lifts]) p.kind[i] = Kind.empty;
     const r = reach(p, from);
-    return mustReach.every((c) => r[id(...c)] >= 0) && r.reduce((s, v) => s + (v >= 0 ? 1 : 0), 0) > (cells.length - blocked.size - more.length) * 0.94;
+    return mustReach.every((c) => r[id(...c)] >= 0) && r.reduce((s, v) => s + (v >= 0 ? 1 : 0), 0) > (cells.length - blocked.size - more.length - lifts.size) * 0.94;
   };
   const shade = ([x, z]: Cell, much: number) => { for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const c = corner(x + a, z + b), old = plan.paint[c]; plan.paint[c] = (old & SECOND) | Math.min(52, (old & 127) + much); } };
   /** Puts a thing with its foot at a point if the ground there is even enough. */
@@ -249,15 +252,21 @@ export function furnish(site: Site, world: World, want: Wanted, d: Dice, streets
   const over = (px: number, pz: number): Vec3 | undefined => { const y = groundAt(plan, px, pz); return y === undefined ? undefined : [Math.round(px), -Math.round(y + HOVER), Math.round(pz)]; };
   const apart = (p: Vec3, room: number) => items.every((i) => Math.hypot(i.pos[0] - p[0], i.pos[2] - p[2]) > room);
   const drop = (type: number, p: Vec3 | undefined, room = 230) => { if (!p || items.length >= 32 || !apart(p, room)) return false; items.push({ type, pos: p }); return true; };
-  // Only where one still gets to between all the scenery.
-  const left = reach({ ...plan, kind: plan.kind.map((k, i) => (blocked.has(i) ? Kind.empty : k)) }, from), open = cells.filter(([x, z]) => free(x, z) && left[id(x, z)] >= 0);
+  // Only where one still gets to between all the scenery, also past the lifts.
+  const left = reach({ ...plan, kind: plan.kind.map((k, i) => (blocked.has(i) || lifts.has(i) ? Kind.empty : k)) }, from), open = cells.filter(([x, z]) => free(x, z) && left[id(x, z)] >= 0);
   // Things worth finding are off the way.
   const secret = d.shuffled(open.filter(([x, z]) => !route[id(x, z)])).map((c) => ({ c, s: steps[id(...c)] / far + 0.1 * edgeOf(c) + 0.08 * wallBy(c) + 0.1 * Math.max(0, lev[id(...c)]) + Math.min(1, Math.min(9, ...homes.map((o) => gap(o, c))) / 6) })).sort((a, b) => b.s - a.s).map((q) => q.c);
   const hidden: Cell[] = [];
   const hide = (type: number) => { const c = secret.find((q) => hidden.every((o) => gap(o, q) > 5)); if (c) { hidden.push(c); drop(type, over(...middle(plan, ...c))); } };
   if (want.coin) hide(COIN);
-  if (want.jacket) hide(JACKET);
-  for (let k = d.between(1, 2); k > 0; k--) hide(BIG_CHIP);
+  // What only a platform leads to is worth the ride, but nothing one could need: a life or a big chip.
+  const treasures = movers.flatMap((m) => (m.prize ? [m.prize] : [])), life = want.jacket && treasures.length > 0 && d.below(2) === 0;
+  treasures.forEach((cells, k) => {
+    const [x, z] = [0, 1].map((a) => cells.reduce((s, c) => s + middle(plan, ...c)[a], 0) / cells.length);
+    drop(life && !k ? JACKET : BIG_CHIP, [Math.round(x), -Math.round(stand(cells[0]) + HOVER), Math.round(z)]);
+  });
+  if (want.jacket && !life) hide(JACKET);
+  for (let k = d.between(1, 2) - (treasures.length && !life ? 1 : 0); k > 0; k--) hide(BIG_CHIP);
   // Trails lead the way: to monkeys, over bridges, up the slopes.
   const trails = d.shuffled(ways.filter((way) => way.length > 6));
   for (let k = 0; items.length < want.chips && k < trails.length * 2; k++) {
@@ -278,6 +287,8 @@ export function furnish(site: Site, world: World, want: Wanted, d: Dice, streets
   const ledge = pits.length ? cells.filter((c) => route[id(...c)] && pits.some((o) => gap(o, c) < EDGE)) : [];
   const risky = (c: Cell) => pits.length > 0 && (route[id(...c)] > 0 || pits.some((o) => gap(o, c) < EDGE) || ledge.some((o) => gap(o, c) < REACH));
   const landings = cells.filter(([x, z]) => plan.kind[id(x, z)] === Kind.bridge && DIRS4.some(([a, b]) => inside(x + a, z + b) && plan.kind[id(x + a, z + b)] === Kind.empty));
+  // Nor where one waits for a platform.
+  landings.push(...movers.flatMap((m) => m.banks));
   for (let room = 5; foes.length < want.foes && room > 2.4; room -= 0.8) for (const { c } of guard) {
     if (foes.length >= want.foes) break;
     if (posts.some((o) => gap(o, c) < room) || site.gates.some((g) => gap(g.arrive, c) < 5) || landings.some((b) => gap(b, c) < BRIDGEHEAD) || risky(c)) continue;

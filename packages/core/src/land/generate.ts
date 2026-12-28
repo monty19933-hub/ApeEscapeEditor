@@ -17,6 +17,7 @@ import type { LandEdit } from './build.js';
 import { type Furniture, type Wanted, furnish } from './furnish.js';
 import { type Finish, isRace, raceCourse } from './race.js';
 import { LAND_WORLDS, type LandWish, landCode } from './landCode.js';
+import { type Mover, addMovers, copyOf, moverEdit, platformsFor } from './movers.js';
 import { BUSY, Kind, CELL, DIRS, middle, packPlan } from './plan.js';
 import { plantSpots } from './dress.js';
 import { PROPS } from './props.js';
@@ -38,7 +39,7 @@ export interface MadeRoom {
   name: string;
   world: string;
   shape: Shape;
-  counts: { monkeys: number; pickups: number; enemies: number; scenery: number };
+  counts: { monkeys: number; pickups: number; enemies: number; scenery: number; platforms: number };
 }
 
 const COIN = 4, JACKET = 2, CHIP = 3;
@@ -143,7 +144,6 @@ export class LandMaker {
       // What does not fit gets smaller, then simpler.
       const side = Math.max(least, size - (round >> 1) * 4), plenty = round < 2 ? 1 : round < 4 ? 0.7 : 0.4;
       if (round === 3 && wish.shape === 'any') shape = new Dice(wish.seed, area, 'other').pick(world.shapes.filter((s) => s !== shape && (wet || (s !== 'lake' && s !== 'coast'))));
-      const d = new Dice(wish.seed, area, 'land', round);
       let site: Site | undefined;
       // Of the first few that work, the one with most to see for somebody who has just arrived.
       for (let t = 0, good = 0, best = -1; t < 40 && good < 5 && best < 9; t++) {
@@ -154,9 +154,14 @@ export class LandMaker {
         if (seen > best) { best = seen; site = one; }
       }
       if (!site) { trouble = new Error('No land of this kind has room for all ways in and out.'); continue; }
-      try {
-        return this.finish(area, level, about, world, shape, site, doors, plenty, d, ctx, code);
-      } catch (e) { trouble = e; }
+      // With a rock that only a platform leads to, if there is space for the platform; else without.
+      for (const rocks of shape === 'plain' ? [false] : [true, false]) {
+        const here = copyOf(site), movers = shape === 'plain' ? [] : addMovers(here, new Dice(wish.seed, area, 'moving', round), rocks);
+        if (rocks && !movers.some((m) => m.prize)) continue;
+        try {
+          return this.finish(area, level, about, world, shape, here, doors, plenty, new Dice(wish.seed, area, 'land', round), ctx, code, movers);
+        } catch (e) { trouble = e; }
+      }
     }
     throw trouble;
   }
@@ -190,7 +195,7 @@ export class LandMaker {
         const { edits, take } = this.taking(level, [land], ctx, landCode(wish));
         this.sky(area, world, d, take);
         const scenery = bare ? 0 : this.scenery(area, furniture, take);
-        return { area, edits: edits(), name: about.name, world: about.world, shape, counts: { monkeys: 0, pickups: 0, enemies: 0, scenery } };
+        return { area, edits: edits(), name: about.name, world: about.world, shape, counts: { monkeys: 0, pickups: 0, enemies: 0, scenery, platforms: 0 } };
       } catch (e) { trouble = e; }
     }
     throw trouble;
@@ -250,7 +255,7 @@ export class LandMaker {
     return { pairs: all, closed: lone.length, others };
   }
 
-  private finish(area: number, level: Level, about: ReturnType<LandMaker['level']>, world: World, shape: Shape, site: Site, doors: ReturnType<LandMaker['doors']>, plenty: number, d: Dice, ctx: CompileContext, code: string): MadeRoom {
+  private finish(area: number, level: Level, about: ReturnType<LandMaker['level']>, world: World, shape: Shape, site: Site, doors: ReturnType<LandMaker['doors']>, plenty: number, d: Dice, ctx: CompileContext, code: string, movers: Mover[]): MadeRoom {
     const { game, wish } = this, hard = { easy: 0, normal: 1, hard: 2 }[wish.level], monkeys = level.monkeys.spawns.length, cells = site.steps.filter((s) => s >= 0).length;
     const bare = shape === 'plain';
     const want: Wanted = {
@@ -259,7 +264,7 @@ export class LandMaker {
       chips: bare ? 0 : Math.min(26, Math.round(d.between(12, 18) * Math.sqrt(cells / 300))),
       foes: bare ? 0 : Math.min(10, Math.round([d.between(1, 2), d.between(3, 4), d.between(5, 7)][hard] * Math.sqrt(cells / 300))),
     };
-    const furniture = furnish(site, world, want, d, shape === 'courts');
+    const furniture = furnish(site, world, want, d, shape === 'courts', movers);
     if (bare) this.strip(site);
     const land: LandEdit = {
       type: 'land', area, name: about.name, theme: about.world, plan: packPlan(site.plan), seed: d.below(1 << 16),
@@ -278,12 +283,21 @@ export class LandMaker {
     const must: LevelEdit[] = [land];
     if (monkeys) must.push(...this.monkeys(area, level, hard, site.plan.kind.includes(Kind.empty), d));
     must.push(...furniture.items.map((i, k): LevelEdit => ({ type: 'add', area, kind: 'item', id: `land-i${k}`, itemType: i.type, pos: i.pos })));
-    const { edits, take } = this.taking(level, must, ctx, code);
+    // Platforms of one kind for the whole room. Without the one to a rock of its own there is no such rock.
+    const kinds = platformsFor(about.world, new Dice(wish.seed, area, 'platforms')), platform = (kind: string) => (m: Mover) => moverEdit(area, m, kind, `land-p${movers.indexOf(m)}`);
+    const needed = movers.filter((m) => m.prize), more = movers.filter((m) => !m.prize);
+    let room: ReturnType<LandMaker['taking']> | undefined, trouble: unknown, platforms = needed.length;
+    for (const kind of needed.length ? kinds : kinds.slice(0, 1)) {
+      try { room = this.taking(level, [...must, ...needed.map(platform(kind))], ctx, code); kinds.unshift(kind); break; } catch (e) { trouble = e; }
+    }
+    if (!room) throw trouble;
+    const { edits, take } = room;
     this.sky(area, world, d, take);
-    if (furniture.robot) take([this.robot(area, furniture.robot, about.name, monkeys, d)]);
+    if (more.length && [...new Set(kinds)].some((kind) => take(more.map(platform(kind))))) platforms = movers.length;
+    if (furniture.robot) take([this.robot(area, furniture.robot, about.name, monkeys, platforms > 0, d)]);
     const enemies = this.foes(area, world, furniture, d, take);
     const scenery = bare ? 0 : this.scenery(area, furniture, take);
-    return { area, edits: edits(), name: about.name, world: about.world, shape, counts: { monkeys, pickups: furniture.items.length, enemies, scenery } };
+    return { area, edits: edits(), name: about.name, world: about.world, shape, counts: { monkeys, pickups: furniture.items.length, enemies, scenery, platforms } };
   }
 
   /** The room's own monkeys with their names and clothes, at new homes; faster or slower as wished. */
@@ -302,8 +316,8 @@ export class LandMaker {
     }).filter((e) => e.type !== 'monkey' || Object.keys(e).length > 4);
   }
 
-  private robot(area: number, pos: Vec3, name: string, monkeys: number, d: Dice): AddHintEdit {
-    const tips = ['Some hide up high.', 'Look behind the rocks!', 'Follow the chips.', 'Watch your step!', 'Use the radar.'];
+  private robot(area: number, pos: Vec3, name: string, monkeys: number, rides: boolean, d: Dice): AddHintEdit {
+    const tips = ['Some hide up high.', 'Look behind the rocks!', 'Follow the chips.', 'Watch your step!', 'Use the radar.', ...(rides ? ['Ride the platforms!', 'Ride the platforms!'] : [])];
     return {
       type: 'add', area, kind: 'hint', id: 'land-robot', pos: [pos[0], pos[1] - 300, pos[2]], robot: 'hint', angle: d.below(4) * (FULL_TURN / 4),
       pages: [{ speaker: 'natalie', text: `Welcome to\n${name}!` }, { speaker: 'natalie', text: `${monkeys === 1 ? 'One monkey is here.' : `${monkeys} monkeys are here.`}\n${d.pick(tips)}` }],

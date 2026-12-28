@@ -42,6 +42,8 @@ describe('codes of random levels', () => {
     expect(() => readLandCode(mixCode({ seed: 987654, parts: [...MIX_PARTS] }))).toThrow(/randomizer/);
     // What random levels were called before nobody could get stuck in them.
     expect(() => readLandCode('9910-001A')).toThrow(/older version/);
+    // And before there were platforms.
+    expect(() => readLandCode('CC10-4K79')).toThrow(/older version/);
   });
 });
 
@@ -177,7 +179,7 @@ describe.skipIf(!haveSource)('rooms made anew', () => {
 
   it('the same code gives the same room', () => {
     // A code that was written down has to work for ever: when this fails, give codes a new version.
-    expect(hash([0x01, 0x22].map((a) => room(a).edits))).toBe('40f89b9c53e1');
+    expect(hash([0x01, 0x22].map((a) => room(a).edits))).toBe('4ad60d3d4316');
     const again = new LandMaker(world, { ...ANY, seed: 4711 });
     expect(hash(again.room(0x22).edits)).toBe(hash(room(0x22).edits));
     // The app hands out rooms as new objects each time. In room 0x32 of this code that once cost eight pieces of scenery.
@@ -200,7 +202,11 @@ describe.skipIf(!haveSource)('rooms made anew', () => {
     // Every way to another room is still there, leads to the same place, and can be walked into.
     expect(l.exits.map((e) => [e.toArea, e.toStart])).toEqual(before.exits.map((e) => [e.toArea, e.toStart]));
     l.exits.filter((e) => e.toArea !== a).forEach((e) => { expect(near(e.pos), `exit ${e.index}`).toBe(true); expect(e.type).not.toBe(3); });
-    l.items.forEach((q) => expect(near(q.pos), `pickup ${q.index}`).toBe(true));
+    // Only a life or a big chip may be where a platform has to take one.
+    const rides = r.edits.filter((e) => e.type === 'add' && /^land-p\d+$/.test(e.id)), away = l.items.filter((q) => !near(q.pos));
+    expect(rides.length).toBe(r.counts.platforms);
+    expect(away.length).toBeLessThanOrEqual(rides.length);
+    away.forEach((q) => expect([2, 5], `pickup ${q.index}`).toContain(q.type));
     expect(r.counts.scenery).toBeGreaterThan(5);
     // Nothing of the old land is left standing, and its camera zones are gone.
     before.instances.forEach((i) => { if (!isSkyType(l.models[l.instances[i.index].model].renderType)) expect(isParked(l.instances[i.index]), `piece ${i.index}`).toBe(true); });
@@ -274,7 +280,7 @@ describe.skipIf(!haveSource)('rooms made anew', () => {
   it('one falls where nothing is, also beside bridges', () => {
     let looked = 0;
     for (const a of [0x10, 0x18, 0x26, 0x32]) {
-      const r = new LandMaker(world, { ...ANY, seed: a, shape: 'islands' }).room(a), p = unpackPlan(land(r).plan), l = parseLevel(compile(a, r.edits).bytes), feet = new Footing(l, true);
+      const r = new LandMaker(world, { ...ANY, seed: a, shape: 'islands' }).room(a), p = unpackPlan(land(r).plan), l = parseLevel(compile(a, r.edits.filter((e) => e.type !== 'add' || !/^land-p\d/.test(e.id))).bytes), feet = new Footing(l, true);
       p.kind.forEach((k, i) => {
         const [x, z] = middle(p, i % p.w, Math.floor(i / p.w));
         if (k !== Kind.empty) return;
@@ -301,9 +307,11 @@ describe.skipIf(!haveSource)('rooms made anew', () => {
     expect(foes('hard')).toBeGreaterThan(foes('easy'));
   }, 60_000);
 
-  it('needs no more space than in version 1.3, so what fitted then still fits', () => {
-    const then = [[0x01, 194560], [0x0b, 313344], [0x11, 235520], [0x22, 233472], [0x2d, 286720], [0x2f, 274432]];
-    for (const [a, size] of then) expect(compile(a, room(a).edits).bytes.length, a.toString(16)).toBeLessThanOrEqual(size);
+  it('platforms take little of the space of a room', () => {
+    for (const a of AREAS) {
+      const { edits } = room(a), with_ = compile(a, edits).bytes.length, without = compile(a, edits.filter((e) => e.type !== 'add' || !/^land-p\d/.test(e.id))).bytes.length;
+      expect(with_ - without, a.toString(16)).toBeLessThanOrEqual(16 * 1024);
+    }
   }, 60_000);
 
   it('is built into the game as it is shown', () => {

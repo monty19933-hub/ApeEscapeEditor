@@ -864,6 +864,28 @@ const PARTS = {
   check('the randomizer leaves it alone', /Fossil Field stays as it is: it is a random level/.test(await text('.mix-note')), await text('.mix-note'));
   await js(`S().setMixOpen(false)`);
 
+  console.log('Platforms that move');
+  await room(5);
+  await js(`S().setLandOpen('level')`);
+  await until('the rooms', `!document.querySelector('.dialog .primary').disabled`);
+  await typeCode('FF104K7D');
+  await choose('What to make', 'room');
+  await press('Make it!');
+  await made();
+  const rides = await js(`return Object.values(S().edits).filter(e=>e.area===5&&e.motion).map(e=>e.id)`);
+  check('the window says how many there are', rides.length > 0 && (await text('.land-card')).includes(rides.length === 1 ? '1 moving platform' : `${rides.length} moving platforms`), { rides, card: await text('.land-card') });
+  check('the map shows them', await js(`const c=document.querySelector('.land-map'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let n=0;for(let i=0;i<d.length;i+=4)if(Math.abs(d[i]-199)<12&&Math.abs(d[i+1]-139)<12&&d[i+2]>240)n++;return n>${rides.length * 3}`));
+  await shot('land-platforms');
+  await press('Close');
+  await shown();
+  await js(`S().select('scenery-new-${rides[0]}')`);
+  await sleep(400);
+  check('each can be changed like any other', (await js(`return document.querySelector('.movement select')?.value`)) === 'path' && !(await text('.problem')), await text('.problem'));
+  await shot('land-platform-chosen');
+  await js(`S().undo()`);
+  await shown('the room as it was');
+  check('undo takes them away with the land', await js(`return !Object.values(S().edits).some(e=>e.area===5)`));
+
   console.log('One room of several, and the whole game');
   await room(5);
   await js(`S().setLandOpen('level')`);
@@ -896,6 +918,9 @@ const PARTS = {
   await made();
   check('it can be stopped half way', /You stopped before the rest/.test(await text('.mix-done')) && (await js(`return document.querySelectorAll('.land-card').length`)) > 3, await text('.mix-done'));
   await shot('land-game-done');
+  await js(`document.querySelector('.land-card').scrollIntoView({ block: 'start' })`);
+  await sleep(200);
+  await shot('land-game-cards');
   check('all of it is one undo step', (await js(`return S().undoStack.length`)) === steps + 1);
   await press('Show');
   await shown();
