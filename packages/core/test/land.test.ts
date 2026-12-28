@@ -301,6 +301,11 @@ describe.skipIf(!haveSource)('rooms made anew', () => {
     expect(foes('hard')).toBeGreaterThan(foes('easy'));
   }, 60_000);
 
+  it('needs no more space than in version 1.3, so what fitted then still fits', () => {
+    const then = [[0x01, 194560], [0x0b, 313344], [0x11, 235520], [0x22, 233472], [0x2d, 286720], [0x2f, 274432]];
+    for (const [a, size] of then) expect(compile(a, room(a).edits).bytes.length, a.toString(16)).toBeLessThanOrEqual(size);
+  }, 60_000);
+
   it('is built into the game as it is shown', () => {
     const p = Project.create(path.join(tempDir(), 'Land.aeproj'), 'Land', SOURCE_BIN.replace(/\.bin$/, '.cue'), { path: SOURCE_BIN, size: 432238800, sha1: '466cce4bcd6992f57227abd270323bcdad2fb7fc', known: { title: 'Ape Escape (USA)', serial: 'SCUS-94423', region: 'NTSC-U', size: 432238800, sha1: '466cce4bcd6992f57227abd270323bcdad2fb7fc', supported: true } });
     p.setEdits(room(0x22).edits);

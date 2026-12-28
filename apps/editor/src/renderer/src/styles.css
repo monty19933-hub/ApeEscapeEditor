@@ -322,3 +322,12 @@ body.dragging-card .when-dragging { display: inline; }
 .edited.new-land { color: var(--sky); }
 .dialog.land { padding-bottom: 0; }
 .dialog.land .dialog-buttons { position: sticky; bottom: 0; margin: 12px -26px 0; padding: 12px 26px 18px; background: var(--panel); border-top: 1px solid var(--line); }
+
+/* How something moves */
+.movement { border-top: 1px solid #ffffff22; margin-top: 4px; padding-top: 2px; }
+.movement .prop { align-items: center; }
+.movement .stop { border-top: 1px solid #ffffff0d; padding-top: 4px; }
+.movement .stop .axes { border-top: 0; padding-top: 2px; }
+.stop-name { display: flex; justify-content: space-between; color: var(--muted); }
+.link-btn { border: 0; background: none; color: var(--sky); cursor: pointer; padding: 0; }
+.with-unit { display: flex; align-items: center; gap: 6px; }

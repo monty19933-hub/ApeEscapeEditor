@@ -1,15 +1,17 @@
 """Films a level being played in the hidden emulator.
 
-    AE_EMU_SPEED=1 research/.venv/bin/python research/film.py <cue> <out dir> climb|catch
+    AE_EMU_SPEED=1 research/.venv/bin/python research/film.py <cue> <out dir> climb|catch|ride
 
 The game is held while each picture is taken and the pictures are timed by its own 60 Hz counter,
 so the film is smooth however busy the computer is. (The game can miss a push of the right stick
 while it is held again and again, so swings are only filmed once they have started.)
-Writes <out>/<part>.mp4. Played here: the tutorial level "Monkey Mesa".
+Writes <out>/<part>.mp4. Played here: the tutorial level "Monkey Mesa", and with `ride` the project
+"Moving Park" (lift, ferry, falling platforms, wheel, a block to push). DRY=1 plays without filming.
 """
 import math
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import time
@@ -259,13 +261,104 @@ def catch(e, f, say):
     e.wait_frames(330)
 
 
+class NoFilm:
+    """In place of Film, to rehearse at full speed."""
+    pictures = ()
+
+    def __init__(self, e, *_):
+        def wait(n):
+            end = e.vcount() + n
+            while e.vcount() < end:
+                e.run(0.004)
+        e.wait_frames = wait
+
+    def roll(self, text=None):
+        print('--', text)
+
+    cut = finish = lambda self: None
+
+
+def ride(e, f, say):
+    """Up with the lift, across with the ferry, over the falling platforms, round with the wheel; then a block is pushed."""
+    vols = lambda: (e.r32(0x800F455C), e.r16(0x800F45D4))
+    vol = lambda i: struct.unpack('<28h', e.read_mem(vols()[0] + i * 56, 56))
+    place = lambda i: vol(i)[:3]
+    ground = lambda: struct.unpack('<h', e.read_mem(0x800EC238, 2))[0]      # the volume Spike stands on
+    at = lambda x, y, z: next(i for i in range(vols()[1]) if place(i) == (x, y, z))
+    lift, fall, goal = at(1280, -1536, -2048), at(-320, -2560, 2624), at(-1120, -2560, 2624)
+    ways = [i for i in range(vols()[1]) if vol(i)[9] == 2 and i != lift]
+    ferry, wheel = next(i for i in ways if place(i)[0] == 1280), next(i for i in ways if place(i)[2] == -512)
+    block = next(i for i in range(vols()[1]) if vol(i)[9] == 1)
+
+    def until(what, true, most=900):
+        for _ in range(most // 2):
+            if true():
+                return
+            e.wait_frames(2)
+        raise RuntimeError(f'waited in vain: {what}; Spike {g.player_pos(e)} on {ground()}')
+
+    s = g.Steer(e)
+    f.roll('A lift that starts when Spike steps on it')
+    e.wait_frames(50)
+    g.walk_to(e, 1280, -2860, steer=s, timeout=240)
+    e.wait_frames(20)
+    hop(e, 1280, -2100)
+    until('on the lift', lambda: ground() == lift)
+    until('lift up', lambda: place(lift)[1] == -2560)
+    g.walk_to(e, 1280, -760, steer=s, timeout=240)
+    say('up', g.player_pos(e), ground())
+    f.roll('A ferry that goes to and fro by itself')
+    until('ferry away', lambda: place(ferry)[2] > 1000)
+    until('ferry here', lambda: place(ferry)[2] == 32)
+    g.walk_to(e, 1280, 60, steer=s, timeout=240)
+    until('on the ferry', lambda: ground() == ferry)
+    until('ferry over', lambda: place(ferry)[2] == 1568)
+    g.walk_to(e, 1280, 2624, steer=s, timeout=240)
+    say('over', g.player_pos(e), ground())
+    f.roll('Platforms that shake and fall')
+    e.wait_frames(30)
+    g.walk_to(e, -1120, 2624, steer=s, timeout=240)
+    until('at the goal', lambda: ground() == goal)
+    say('goal', g.player_pos(e))
+    e.wait_frames(50)
+    g.walk_to(e, -340, 2624, steer=s, timeout=240)
+    say('back on', g.player_pos(e), ground(), place(fall))
+    until('fallen', lambda: place(fall)[1] == -1536)
+    e.wait_frames(60)
+    f.cut()
+    until('wheel low', lambda: place(wheel)[1] == -1792 or abs(place(wheel)[0] + 2304) < 40 and place(wheel)[1] > -2000, 1800)
+    p = place(wheel)
+    g.teleport(e, p[0], p[1] - 300, p[2])
+    until('on the wheel', lambda: ground() == wheel)
+    g.center_camera(e)
+    e.wait_frames(120)      # until the camera has caught up
+    f.roll('A big wheel: one platform and three copies')
+    for k in range(6):
+        e.wait_frames(100)
+        say('wheel', place(wheel), g.player_pos(e), ground() == wheel)
+    f.cut()
+    p = place(block)
+    g.teleport(e, p[0], p[1] - 60, p[2] - 900)
+    e.wait_frames(50)
+    g.center_camera(e)
+    s = g.Steer(e)
+    e.wait_frames(40)
+    f.roll('A block that Spike can push')
+    for k in range(110):
+        q, b = g.player_pos(e), place(block)
+        s.step((b[0] - q[0]) * 2, b[2] - q[2] + 200)
+    g.set_sticks(e)
+    e.wait_frames(40)
+    say('block from', p, 'to', place(block))
+
+
 def main(cue, out, part):
     t0 = time.time()
     say = lambda *a: print(f'[{time.time() - t0:4.0f}]', *a, flush=True)
     e = g.boot(cue, 1, log=lambda *_: None)
     try:
-        f = Film(e, out, part)
-        (climb if part == 'climb' else catch)(e, f, say)
+        f = (NoFilm if os.environ.get('DRY') else Film)(e, out, part)
+        {'climb': climb, 'catch': catch, 'ride': ride}[part](e, f, say)
         say('end', g.counters(e), hex(e.r16(emu.GAME_MODE)), len(f.pictures), 'pictures')
     finally:
         e.quit()

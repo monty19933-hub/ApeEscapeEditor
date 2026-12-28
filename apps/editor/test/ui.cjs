@@ -11,10 +11,10 @@ const os = require('node:os');
 const path = require('node:path');
 
 const part = process.argv.at(-1);
-if (!['editing', 'rooms', 'dragging', 'models', 'mixing', 'ordering', 'random', 'drawing', 'colours', 'projects'].includes(part)) {
+if (!['editing', 'rooms', 'dragging', 'models', 'mixing', 'ordering', 'random', 'drawing', 'colours', 'moving', 'projects'].includes(part)) {
   // Run every part in its own editor, side by side.
   const { spawn } = require('node:child_process');
-  const parts = ['editing', 'rooms', 'dragging', 'models', 'mixing', 'ordering', 'random', 'drawing', 'colours', 'projects'].map((p) => new Promise((done) => {
+  const parts = ['editing', 'rooms', 'dragging', 'models', 'mixing', 'ordering', 'random', 'drawing', 'colours', 'moving', 'projects'].map((p) => new Promise((done) => {
     const c = spawn(process.execPath, [__filename, p], { env: process.env });
     let out = '';
     c.stdout.on('data', (d) => { out += d; });
@@ -1203,6 +1203,157 @@ const PARTS = {
   const all = await js(`return window.aee.build()`);
   check('a game with everything mixed builds', all.ok, all);
   await press('Close');
+  },
+  async moving() {
+  const at = async (p) => { const q = await js(`return window.__viewport.project(${JSON.stringify(p)})`); return { x: Math.round(q.x), y: Math.round(q.y) }; };
+  const steps = () => js(`return S().undoStack.length`);
+  const last = () => js(`return Object.values(S().edits).filter(e=>e.type==='add').at(-1)`);
+  const pick = (label, v) => js(`const s=document.querySelector('.movement select[aria-label="${label}"]');if(!s)return false;Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s,'${v}');s.dispatchEvent(new Event('change',{bubbles:true}));await new Promise(r=>setTimeout(r,120));return true`);
+  const choices = (label) => js(`return [...document.querySelectorAll('.movement select[aria-label="${label}"] option')].map(o=>o.value)`);
+  const press = (t) => js(`const b=[...document.querySelectorAll('.movement button')].find(b=>b.textContent.includes(${JSON.stringify(t)}));if(!b||b.disabled)return false;b.click();await new Promise(r=>setTimeout(r,120));return true`);
+  const type = async (label, n) => { await focusField(label); await key('Backspace'); for (const k of String(n)) await key(k); await key('Return'); };
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+  console.log('A platform of its own');
+  await room(2);
+  await js(`S().addScenery(122,[4096,-3400,-1536]);window.__viewport.look([4096,-5200,3200],[4096,-3700,-1536])`);
+  await sleep(700);
+  let e = await last();
+  check('a new piece stands still', !e.motion && (await js(`return document.querySelector('.movement select')?.value`)) === 'still', e);
+  let n = await steps();
+  await pick('Movement', 'path');
+  e = await last();
+  check('told to go to and fro, it goes up when Spike steps on it', same(e.motion, { how: 'path', stops: [[0, -768, 0]], back: 'same', speed: 700, wait: 1, start: 'step' }), e.motion);
+  check('…as one step', (await steps()) === n + 1);
+  await sleep(400);
+  await shot('move-path');
+  const home = e.pos;
+  let from = await at([home[0], home[1] - 768, home[2]]), to = await at([home[0] + 1200, home[1] - 768, home[2]]);
+  n = await steps();
+  await drag(from.x, from.y, to.x, to.y);
+  e = await last();
+  check('the ball is dragged to where it should go', Math.abs(e.motion.stops[0][0] - 1200) < 200 && e.motion.stops[0][1] === -768 && same(e.pos, home), e);
+  check('…as one step, on the grid', (await steps()) === n + 1 && (home[0] + e.motion.stops[0][0]) % 64 === 0, e.motion.stops);
+  const stop = e.motion.stops[0];
+  // The arrow stands above the ball, at the same distance on the screen from everywhere.
+  const ball = await at([home[0] + stop[0], home[1] + stop[1], home[2] + stop[2]]);
+  let arrow = null;
+  for (let y = ball.y - 8; y > ball.y - 60 && !arrow; y -= 4) {
+    send({ type: 'mouseMove', x: ball.x, y }); await sleep(50);
+    if (await js(`return window.__viewport.stopAt(${ball.x},${y})?.lift`)) arrow = { x: ball.x, y: y - 3 };
+  }
+  check('there is an arrow above the ball', !!arrow);
+  if (arrow) {
+    await drag(arrow.x, arrow.y, arrow.x, arrow.y - 50);
+    e = await last();
+    check('the arrow lifts the place', e.motion.stops[0][1] < stop[1] - 100 && e.motion.stops[0][0] === stop[0] && e.motion.stops[0][2] === stop[2], e.motion.stops);
+    await js(`S().undo()`);
+  }
+  check('undo puts the place back', same((await last()).motion.stops, [stop]));
+
+  console.log('Its details');
+  await js(`S().select('scenery-new-${e.id}')`);
+  await sleep(150);
+  await press('Add a place');
+  e = await last();
+  check('a second place goes on in the same direction', same(e.motion.stops[1], stop.map((c) => c * 2)), e.motion.stops);
+  await pick('Then', 'straight');
+  await type('Speed', 1200);
+  await type('Waits', 0.5);
+  await pick('Starts', 'near');
+  e = await last();
+  check('speed, rest, way back and start can be chosen', same([e.motion.back, e.motion.speed, e.motion.wait, e.motion.start, e.motion.near], ['straight', 1200, 0.5, 'near', 1500]), e.motion);
+  await type('Place 2: Up', 300);
+  check('up is up', (await last()).motion.stops[1][1] === -300, (await last()).motion.stops);
+  await js(`document.activeElement.blur()`);
+  await sleep(300);
+  await shot('move-places');
+  await press('Remove');
+  check('a place can be taken out', (await last()).motion.stops.length === 1);
+  await js(`S().duplicateSelection()`);
+  await sleep(150);
+  check('a copy moves too', same((await last()).motion.stops, [stop.map((c) => c * 2).map((c, k) => (k === 1 ? -300 : c))]) && (await last()).id !== e.id, (await last()).motion);
+  await js(`S().deleteSelection()`);
+  await js(`S().select('scenery-new-${e.id}')`);
+  await sleep(150);
+  await pick('Movement', 'circle');
+  await pick('Circle', 'x');
+  await sleep(300);
+  await shot('move-circle');
+  e = await last();
+  check('a standing circle has its middle above', same(e.motion.centre, [0, -768, 0]) && e.motion.plane === 'x', e.motion);
+  from = await at([home[0], home[1] - 768, home[2]]); to = await at([home[0] + 704, home[1] - 1024, home[2]]);
+  await drag(from.x, from.y, to.x, to.y);
+  e = await last();
+  check('its middle is dragged in the plane of the circle', Math.abs(e.motion.centre[0] - 704) < 70 && Math.abs(e.motion.centre[1] + 1024) < 70 && e.motion.centre[2] === 0, e.motion);
+  n = await steps();
+  await press('+3');
+  const wheel = await js(`return Object.values(S().edits).filter(e=>e.motion?.how==='circle')`), hub = wheel.map((w) => w.pos.map((c, k) => c + w.motion.centre[k]));
+  check('four of it share a circle', wheel.length === 4 && hub.every((h) => h.every((c, k) => Math.abs(c - hub[0][k]) <= 1)) && new Set(wheel.map((w) => w.pos.join())).size === 4 && (await steps()) === n + 1, wheel);
+  await sleep(300);
+  await shot('move-wheel');
+  await js(`S().undo()`);
+  check('this piece can fall and be pushed', same(await choices('Movement'), ['still', 'path', 'circle', 'fall', 'push']), await choices('Movement'));
+  await pick('Movement', 'fall');
+  await sleep(1200);
+  await shot('move-fall');
+  e = await last();
+  check('it falls when stepped on, and comes back', same(e.motion, { how: 'fall', start: 'step', delay: 0.7, back: 4000 }), e.motion);
+  await js(`S().setSolid('${e.id}',false)`);
+  await sleep(150);
+  e = await last();
+  check('what nobody can step on falls when he comes near', e.motion.start === 'near' && !(await choices('Starts')).includes('step'), [e.motion, await choices('Starts')]);
+  await js(`S().undo()`);
+  await pick('Movement', 'push');
+  check('it can be something to push', (await last()).motion.how === 'push');
+  await pick('Movement', 'still');
+  check('and stand still again', !(await last()).motion);
+
+  console.log('Boxes and things of the game');
+  await js(`S().addBox('solid',[2600,-4600,0],[256,64,256])`);
+  await sleep(150);
+  await pick('Movement', 'path');
+  await press('Along X');
+  e = await last();
+  check('a box moves too', e.kind === 'volume' && same(e.motion.stops, [[768, 0, 0]]), e);
+  await js(`S().undo();S().undo();S().undo()`);
+  await sleep(150);
+  await room(3);
+  const raft = await js(`return window.__markers().find(m=>m.kind==='geometry'&&!m.addId&&m.target.index===89)`);
+  check('a platform of the game shows what it does', raft.own?.way.legs.length === 8 && raft.motion?.how === 'path' && raft.motion.stops.length === 3, raft);
+  await js(`S().select('${raft.id}');window.__viewport.look([${raft.pos[0]},${raft.pos[1] - 3000},${raft.pos[2] + 5000}],${JSON.stringify(raft.pos)})`);
+  await sleep(500);
+  await shot('move-original');
+  await pick('Starts', 'step');
+  e = await js(`return S().edits['motion:3:instance:89']`);
+  check('it can wait for Spike and still go exactly as in the game', e?.motion.how === 'own' && e.motion.start === 'step' && same(e.motion.way, raft.own.way), e);
+  await js(`S().undo()`);
+  await sleep(150);
+  n = await steps();
+  await type('Speed', 500);
+  e = await js(`return S().edits['motion:3:instance:89']`);
+  check('its movement can be changed', e?.motion.speed === 500 && same(e.motion.stops, raft.motion.stops) && (await steps()) === n + 1, e);
+  await press('Original movement');
+  check('and given back', !(await js(`return S().edits['motion:3:instance:89']`)));
+  await js(`S().duplicateSelection()`);
+  await sleep(150);
+  e = await last();
+  check('a copy of it moves exactly as it does', e.template === 89 && same(e.motion, raft.own), e);
+  await js(`S().undo()`);
+  await room(2);
+  await js(`S().setLibrary(3);S().setAssetTab('platforms')`);
+  await until('pieces of the other room', `document.querySelectorAll('.asset-grid .asset-card').length>5`);
+  await sleep(300);
+  check('the library lists what moves first', /^Moving/.test(await js(`return document.querySelector('.asset-grid')?.textContent.trim() ?? ''`)), await js(`return document.querySelector('.asset-grid')?.textContent.trim().slice(0,80)`));
+  await shot('move-library');
+  await js(`S().addScenery(89,[5600,-3400,-1536],undefined,undefined,3)`);
+  e = await last();
+  check('one from another room keeps moving', e.from === 3 && same(e.motion, raft.own), e);
+  await until('saved', `true`);
+  await sleep(1200);
+  check('movements are saved', savedEdits().some((x) => x.from === 3 && same(x.motion, raft.own)), savedEdits());
+  const r = await js(`return window.aee.build()`);
+  check('the game builds', r.ok, r);
   },
   async projects() {
   console.log('Textures');

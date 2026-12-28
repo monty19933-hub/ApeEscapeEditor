@@ -229,19 +229,19 @@ Not bound to the grid. Tested by the ground query (`0x8004DC44`, function `0x800
 |---|---|---|---|
 | +0x00 | s16×3 | x, y, z: centre in x/z, **y = bottom** (top = y − p1) | C |
 | +0x06 | s16×3 | p0 half extent x (or radius), p1 height, p2 half extent z | C |
-| +0x0C | s16 | 0 in all 3,844 records | ? |
+| +0x0C | s16 | runtime: passes since the last place ([moving-things.md](moving-things.md)); 0 in all 3,844 records | C |
 | +0x0E | s16 | **geometry instance index** drawn for this volume, −1 = none. The instance position equals the volume position (±64) in 1,084 of 1,090 linked records | C |
 | +0x10 | u16 | `shape | rot<<10 | class<<12` (same shape numbers as §5.2; class 0 box, 2 ramp, 3 cylinder, 4 prism, 9 pole; classes 1/3 also cover the block-C-only shapes 0x24/0x25, 0x46–0x54) | C |
-| +0x12 | u16 | low byte = **kind**: 0 static solid (3,259), 2 moving platform (249), 3 (54, H), 9 **trigger zone** (226), 0x0A–0x0E other gimmick kinds. High byte for kind 9 = zone type: 1 water (105 zones, attribute 0), 4 (attribute 5: hazard2, e.g. the lava of area 4), 5 (attribute 1: hazard0, 49 zones under pits), 0/2/3/8 (H) | C values / H names |
+| +0x12 | u16 | low byte = **kind**: 0 static, or falls (3,259), 1 can be pushed (3), 2 moves along a way (249), 3 goes round or turns (54), 9 **trigger zone** (226), 0x0A–0x0E others: all in [moving-things.md](moving-things.md). High byte for kind 9 = zone type: 1 water (105 zones, attribute 0), 4 (attribute 5: hazard2, e.g. the lava of area 4), 5 (attribute 1: hazard0, 49 zones under pits), 0/2/3/8 (H) | C values / H names |
 | +0x14 | u16 | surface attribute word (§5.3) | C |
 | +0x16 | u16 | copied to ground-info +0xA. 0 in 3,575 records, otherwise 2–17 | ? |
-| +0x18 | u16 | flags: 0x8000 = not a collider (all kind-9 zones), 0x0001 static, 0x0002 dynamic; bit 0x0100 is cleared by the event code | C bits / H names |
+| +0x18 | u16 | flags: 0x8000 = not a collider (all kind-9 zones), low four bits 1 stands still, 2 moves, 3 nothing; 0x0100 set by the "come near" event | C |
 | +0x20 | u16 | zone mask, ANDed with `0x800889B4(x, z)` (0xFFFF = everywhere) | C |
-| +0x22 | s16 | block D node index (path start / current node), −1 = none. In range in all 282 uses | C |
-| +0x24 | s16×3 | copy of the position (H: home position of moving volumes). **Not** for shapes 0x46–0x49 and 0x52, §5.4a | C |
+| +0x22 | s16 | block D node index (where it is going), −1 = none. In range in all 282 uses | C |
+| +0x24 | s16×3 | copy of the position: home, and while moving the place it comes from. **Not** for shapes 0x46–0x49 and 0x52, §5.4a | C |
 | +0x2A | s16×3 | unit direction (−1/0/1) for zones with an event (H: flow/push direction) | H |
 | +0x30 | s16 | first block E record, −1 = none (`0x8008B81C`). In range in all 86 uses | C |
-| +0x32 | s16 | runtime (set to −1 by `0x80073358`) | C |
+| +0x32 | s16 | runtime: passes since the round began, or left to shake; set to −1 by `0x80073358` | C |
 
 `level.py` parses these into `L["geometry"]["coll_blockC"]["records"]`; `collision_tris(L, include_disabled=True)` also returns the zones (`zone_water`, `zone_hazardN`, `zone`).
 
@@ -267,25 +267,25 @@ All 79 records have rotation 0, kind 0 and no linked scenery piece, so moving th
 
 **Tubes 0x53 (along x) and 0x54 (along z)** (ground `0x800500D8`, walls `0x80075A40`). A whole tube, not half a pipe: axis at the height of the position, radius `r` = p2 (0x53) or p0 (0x54), wall from r − 256 to r + 256, half length p0 or p2. One can stand inside and on top. They occur in the rooms 0x36, 0x37, 0x3B and 0x40.
 
-**0x52, kind 14** (14 records, all with extents 64, 64, 64): no collision at all. Drawn by the linked scenery piece, e.g. a ball on a chain in room 0x52. +0x24 is a second place that differs from the position in x or z: H, the two ends of a movement. In room 0x17 the piece stood still at its record's place for about 640 frames, in the original as well as after moving it, so what starts it is open.
+**0x52, kind 14** (14 records, all with extents 64, 64, 64): no collision. It is a bar Spike hangs from, from the position to +0x24, which is its other end ([moving-things.md §5](moving-things.md)). Those in the rooms 0x2C and 0x52 move and have a scenery piece.
 
 **Checks.** `packages/core/src/formats/collision.ts` against the game's own query `0x8004DF38`, run in an interpreter: 39,960 points on 404 records in all four directions, at most 2 units off on ramps and 8 on tubes; 12 points right on an edge hit in one and miss in the other. In the running game: Spike on a moved ramp in room 0x2A (4 of 4 places within 1 unit), inside and on top of turned tubes in 0x3B (12 of 12 within 1 unit) and in 0x37 (33 of 35 within 4 units). The two others are on *original* tubes of room 0x37, in their middle, and behave the same on the unmodified disc: Spike does not stay there. Why is open.
 
-### 5.5 Blocks D and E — C layout, H meaning
+### 5.5 Blocks D and E — C
 
-**D** (16 B): `s16 x, y, z`, `s16 rx, ry, rz`, `s16 frames`, `s16 next`. Keyframe chains for moving volumes: the first node of a chain has frames = −1, each node gives the pose and the number of frames to reach it, `next` loops back (area 3: a platform moving between (−2176,−3968,−512) and (128,−4480,−512) with 10–30-frame segments; areas 0x49/0x4A: 1,405 and 1,290 nodes along the roller-coaster track). The event code can rewrite `next` (`0x8008B944`).
+What the program does with them is in [moving-things.md](moving-things.md) §2 and §3; here is the layout.
 
-**E** (16 B): `s16 type` (< 8, jump table `0x800A62B0`, function `0x8008B80C`), `s16 arg`, `s16`, `s16`, `s16`, `s16`, `s16`, `s16 next` (−1 = end). 83 of 87 records are `{3, 90, speed, 0, −1, −1, −1, −1}` attached to zones that have a direction at +0x2A (H: water current / push zone, e.g. speed 48 in the river of area 3). Type 1 with arg 0x50 switches a D node's `next` to one of two values depending on the state of a block C volume.
+**D** (16 B): `s16 x, y, z`, `s16 rx, ry, rz`, `s16 frames`, `s16 next`. Chains of places for moving volumes: the last node has frames = −1 and marks where a round begins, each of the others gives a place and the number of pairs of passes to reach it (kind 2 does not use the angles), `next` loops back (area 3: a platform moving between (−2176,−3968,−512) and (128,−4480,−512) in steps of 10–30; areas 0x49/0x4A: 1,405 and 1,290 nodes along the roller-coaster track). The event code can rewrite `next` (`0x8008B944`).
 
-Consumers of D listed earlier (`0x8008930C`, `0x80089DC8`, `0x8008A448`) were not traced further.
+**E** (16 B): `s16 type` (< 8, jump table `0x800A62B0`, function `0x8008B80C`), `s16 arg`, `s16`, `s16`, `s16`, `s16`, `s16`, `s16 next` (−1 = end). 83 of 87 records are `{3, 90, speed, 0, −1, −1, −1, −1}` attached to zones that have a direction at +0x2A (a current, e.g. speed 48 in the river of area 3). Type 1 with arg 0x50 switches a D node's `next` to one of two values depending on the state of a block C volume.
 
 ### 5.6 Adding scenery pieces and platforms — C (build), C in-game
 
-Nothing in a retail level lies after its last section (checked for all 101 areas), so new tables can be appended there. To add copies of a scenery instance the editor writes a **new instance list** (`u32 n` + old entries + copies) after the level data and points the geometry header's word offset `s4+0x0C` at it. If a copy should be solid, it also writes a **new collision sub-table**: the 5 offsets, blocks A and B unchanged, block C with the template piece's own volumes (block C records whose `+0x0E` instance index is the template) appended as copies (`+0x00` and `+0x24` positions shifted, `+0x0E` = new instance index, x/z extents swapped and shape turned as described below), then blocks D and E, with offsets 3 and 4 moved by the added size; header `s4+0x10` is redirected. The old tables stay in place, unused. Volume indices into blocks D/E are unchanged.
+Nothing in a retail level lies after its last section (checked for all 101 areas), so new tables can be appended there. To add copies of a scenery instance the editor writes a **new instance list** (`u32 n` + old entries + copies) after the level data and points the geometry header's word offset `s4+0x0C` at it. If a copy should be solid, the blocks of the collision sub-table that grow (C, and D and E for things that move) are written anew behind the level and their offsets changed; the loader has an independent offset for each of the five. Block C there has the template piece's own volumes (block C records whose `+0x0E` instance index is the template) appended as copies (`+0x00` and `+0x24` positions shifted, `+0x0E` = new instance index, x/z extents swapped and shape turned as described below). The records start where whole words can be read. A block that still fits stays in its old place; of the others the old one stays behind, unused. A block can only lie behind the beginning of the table; in a room with new land, where there are gaps, the whole table moves into one if none behind it is large enough. Volume indices into blocks D/E are unchanged.
 
 In-game (docs/proofs/phase8-add-platform.png): copies of the tree-stump pedestal (instance 122 in area 2) are drawn; the solid copy carries Spike at its top height, the copy without collision does not. Pieces that are part of the fixed grid collision (block B) have no own volume; their copies are visual only.
 
-Cost: the whole collision sub-table is written once more (≈ 17 KB in area 2), so the first solid copy grows a room by several sectors; the build checks the 0x53000-byte limit (memory-budget.md).
+Cost: block C is written once more, so the first solid copy grows a room by a few sectors; the build checks the 0x53000-byte limit (memory-budget.md).
 
 **Turning a shape.** The direction is part of the shape *number*; the rotation bits only repeat it (one value per shape on the whole disc). Turning by t quarter turns: 0x07, 0x0B, 0x13, 0x40 and 0x55 families go to direction −t; 0x26, 0x3C and 0x4E to +t; 0x24 and 0x25 swap on odd turns; boxes and cylinders only swap their extents. Quarter ramps go to +t and keep their words at +0x24; tubes swap 0x53 and 0x54 and their extents on odd turns; of a 0x52 the second place turns along. Only the ledges 0x4A–0x4D are refused (`turnShape` in `collision.ts`); on the disc that is one kind, 0x4D in room 0x50, which belongs to no scenery piece.
 

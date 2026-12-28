@@ -13,6 +13,7 @@ import { AxisGizmo } from './AxisGizmo';
 import { ModelLabel, ObjectModel, facingOf, modelSphere, useObjectModel } from './models';
 import { BoxHandles, DragTool, Ghost, meant, picker, type MouseRole } from './dragging';
 import { ExitGate, StartMark } from './gateways';
+import { MovementPreview, StopHandles, Ways } from './movement';
 import { BOX_COLOR, GAME_TO_WORLD, MARKER_STYLE, WORLD_SCALE, gizmoDone, gizmoGone, gizmoStart, justDragged, setGizmo, toGame, toWorld } from './space';
 
 /** WASD/QE fly movement layered on top of orbit controls (hold Shift to go faster). */
@@ -560,6 +561,7 @@ function CameraRig({ scene }: { scene: AreaScene | null }) {
         oc?.update();
       },
       thing: (x: number, y: number) => picker?.thing(x, y) ?? null,
+      stopAt: (x: number, y: number) => picker?.stop(x, y) ?? null,
       view: () => ({ from: toGame(camera.position), at: toGame((controls as unknown as OrbitImpl).target) }),
     };
   }, [camera, controls, gl]);
@@ -636,11 +638,14 @@ export function Viewport() {
         {scene && <PlacementFloor scene={scene} />}
         {scene && <NavNodes scene={scene} />}
         <SelectedRoute />
+        {scene && <Ways />}
+        {scene && <MovementPreview scene={scene} />}
         <RobotDirection />
         {scene && <Markers />}
         {scene && <MoveGizmo />}
         {scene && <DragTool scene={scene} />}
         {scene && <BoxHandles />}
+        {scene && <StopHandles />}
         {scene && <Ghost />}
         {scene && <LandPencil scene={scene} />}
         {scene && <RaceTrack />}

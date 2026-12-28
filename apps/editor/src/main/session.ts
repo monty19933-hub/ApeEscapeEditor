@@ -4,9 +4,10 @@ import {
   BinImage, Hed, LEVEL_ORDER, isGameEdit, TITLE_MAX, TITLE_MEMBERS, hasTitle, readTitles, titleOf, titleStage, ITEM_TYPES, LandMaker, WORLDS, canRecolour, canRemake, coloursOf, recolouredOf, isParked, landOf, readLandCode, Mixer, readMixCode, LEVEL_MAX_BYTES, MAX_ITEMS_PER_AREA, MAX_OBJECTS_PER_AREA, OBJECT_TYPES, copyBehaviour, isSpawnedType, isSpecterLand, objectType, MAX_MONKEYS_PER_AREA, MONKEY_DESC_MAX, MONKEY_NAME_MAX, MONKEY_CLOTHES, MonkeyClothes, MonkeyGear, monkeyDress, usualGear, usualTemper, TEMPER_RANGE, MAGIC_TIM, PsxExe, STAGE_NAMES, Vram,
   ALWAYS_LOADED_MEMBER, SMALL_MODELS_MEMBER, MONKEY_FACING, MONKEY_PICTURES_MEMBER, applyLevelEdits, isJake, monkeyMesh, parseMonkeyExtras, parsePickupModels, pickupMesh, robotMesh, applyTextureOverrides, objectMesh, objectStand, canImportModel, groundLooks, objectBarrier, objectKinds, skyPieces, spikeMesh, uploadedVram, binFromCue, buildLevelMesh, collisionBatches, compileLevel, TERRAIN_TPAGE, encodePng, findFile, fingerprint, freshLevelEdits, itemType, parseLevel, parsePack, readAreas, readIso, roomName, roomUsage, sectionsEnd,
   HINT_ROBOTS, HINT_TEXT_BYTES, HINT_TEXT_MEMBER, MAX_HINTS_PER_AREA, decodeHintText, hintFontAtlas, readHandlers, readRobotModels, ROBOT_MODEL_ROOMS,
+  asInGame, canBecome, pieceMotion,
   parseStageTable, readMember, recordRgba, STAGE_TABLE_MEMBER, type AreaEntry, type Fingerprint, type Landed, type AssetRoom, type GroundLook, type Level, type LevelEdit as CoreLevelEdit, type MeshBatch, type CompactBatch, type PackRecord,
 } from '@aee/core';
-import type { HintInfo, HintRobotKind, AreaScene, AreaSummary, CollisionBatch as CollisionBatchOut, LandEdit, LandResult, LevelEdit, LoadedGame, LookEdit, MixResult, ModelId, RoomAssets, StyleColours, RoomUsage, SceneBatch as SceneBatchOut, SceneMarker, StageSummary, SurfaceName, TextureInfo, Vec3 } from '@shared/api';
+import type { HintInfo, HintRobotKind, AreaScene, AreaSummary, CollisionBatch as CollisionBatchOut, LandEdit, LandResult, LevelEdit, LoadedGame, LookEdit, PieceMoves, MixResult, ModelId, RoomAssets, StyleColours, RoomUsage, SceneBatch as SceneBatchOut, SceneMarker, StageSummary, SurfaceName, TextureInfo, Vec3 } from '@shared/api';
 
 /** Supplies the project's texture replacements for a pack member. */
 /** The project's replacements in one texture pack, or in all. */
@@ -15,6 +16,15 @@ export type TextureOverrideSource = (member?: number) => { member: number; recor
 const toSceneBatch = (b: MeshBatch): SceneBatchOut => ({
   key: b.key, positions: b.positions, colors: b.colors, uvs: b.uvs, owners: b.owners, texture: b.page?.rgba, sky: b.sky, blend: b.blend,
 });
+
+/** What a scenery piece does by itself, and what else it could do. */
+function pieceMoves(L: Level, index: number): PieceMoves {
+  const o = pieceMotion(L, index), exact = o && asInGame(o), canFall = canBecome(L, index, 'fall'), canPush = canBecome(L, index, 'push');
+  return {
+    ...(o?.motion ? { motion: o.motion } : {}), ...(exact?.how === 'own' ? { own: exact } : {}), ...(o && !exact ? { moves: o.locked ? 'locked' as const : 'own' as const } : {}),
+    ...(canFall ? { canFall } : {}), ...(canPush ? { canPush } : {}),
+  };
+}
 
 const dataUrl = (w: number, h: number, rgba: Uint8Array) => `data:image/png;base64,${Buffer.from(encodePng(w, h, rgba)).toString('base64')}`;
 
@@ -247,7 +257,7 @@ export class GameSession {
     const { level: L, vram } = this.assetRoom(from);
     const shaped = new Set(L.collision.volumes.map((v) => v.instance));
     return {
-      pieces: L.instances.filter((i) => { const m = L.models[i.model]; return m && !skyPieces(L).includes(i.index) && canImportModel(m.renderType); }).map((i) => ({ index: i.index, solid: shaped.has(i.index) })),
+      pieces: L.instances.filter((i) => { const m = L.models[i.model]; return m && !skyPieces(L).includes(i.index) && canImportModel(m.renderType); }).map((i) => ({ index: i.index, solid: shaped.has(i.index), ...pieceMoves(L, i.index) })),
       objects: objectKinds(L).map((type) => {
         const o = L.objects.find((x) => x.type === type)!, route = L.routes[o.link];
         return { type, pos: o.pos, ...(route?.length ? { route } : {}) };
@@ -491,7 +501,7 @@ function markers(areaId: number, L: Level, areas: AreaEntry[], hintText: (n: num
     const m = L.models[ins.model];
     out.push({
       id: `instance-${ins.index}`, kind: 'geometry', target: { kind: 'instance', index: ins.index },
-      label: m?.renderType === 4 ? 'Sky' : `Scenery piece ${ins.index + 1}`, pos: ins.pos, solid: linked.has(ins.index), sky: m?.renderType === 4,
+      label: m?.renderType === 4 ? 'Sky' : `Scenery piece ${ins.index + 1}`, pos: ins.pos, solid: linked.has(ins.index), sky: m?.renderType === 4, ...(m && m.renderType !== 4 ? pieceMoves(L, ins.index) : {}),
       props: {
         Triangles: m ? m.polys.reduce((n, p) => n + (p.v.length === 4 ? 2 : 1), 0) : 0,
         Collision: linked.has(ins.index) ? 'Solid (moves with it)' : 'Part of the level’s fixed walls',

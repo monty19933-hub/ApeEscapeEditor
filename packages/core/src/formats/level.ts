@@ -75,9 +75,15 @@ export interface CollisionVolume {
   zoneType: number;
   attr: number;
   flags: number;
-  /** Usually the position again; the other end for things that go to and fro (shape 0x52); for curved ramps see collision.ts. */
+  /** Usually the position again; the other end of a bar to hang from (shape 0x52); for curved ramps see collision.ts. */
   home: Vec3;
+  /** First place of its way in `Collision.nodes`, and first of its events in `Collision.events` (−1 = none). */
+  path: number;
+  event: number;
 }
+
+/** A place on the way of a moving volume: reached in `frames` / 15 seconds (≤ 0 = where a round begins). docs/re/moving-things.md §2 */
+export interface PathNode { pos: Vec3; frames: number; next: number; offset: number }
 
 export interface Collision {
   w: number;
@@ -87,6 +93,9 @@ export interface Collision {
   cells: Int16Array;
   records: CollisionRecord[];
   volumes: CollisionVolume[];
+  nodes: PathNode[];
+  /** What sets moving volumes going: 8 words each (docs/re/moving-things.md §3). */
+  events: number[][];
 }
 
 /**
@@ -210,9 +219,18 @@ export function parseLevel(b: Uint8Array): Level {
       offset: o, pos: vec16(o), p: [s16(o + 6), s16(o + 8), s16(o + 10)], instance: s16(o + 0xe),
       shape: w10 & 0xff, rot: (w10 >> 10) & 3, cls: w10 >> 12, kind: w12 & 0xff, zoneType: w12 >> 8,
       attr: u16(o + 0x14), flags: u16(o + 0x18), home: vec16(o + 0x24),
+      path: s16(o + 0x22), event: s16(o + 0x30),
     });
   }
-  const collision: Collision = { w: cw, h: ch, origin: [-cw * 256, -ch * 256], cells, records, volumes };
+  const db = sub + subOff[3];
+  const nodes: PathNode[] = [];
+  for (let i = 0, n = u16(db); i < n; i++) {
+    const o = db + 2 + i * 16;
+    nodes.push({ pos: vec16(o), frames: s16(o + 12), next: s16(o + 14), offset: o });
+  }
+  const eb = sub + subOff[4];
+  const events = Array.from({ length: u16(eb) }, (_, i) => Array.from({ length: 8 }, (_, k) => s16(eb + 2 + i * 16 + k * 2)));
+  const collision: Collision = { w: cw, h: ch, origin: [-cw * 256, -ch * 256], cells, records, volumes, nodes, events };
 
   const lib = s4 + hw[2] * 4;
   const models: Model[] = [];

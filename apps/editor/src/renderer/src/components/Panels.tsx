@@ -6,6 +6,7 @@ import { WORLDS } from '@aee/core/src/land/worlds';
 import { DELETE_KEY, shortcut } from '../keys';
 import { NumberField, TextField } from './Fields';
 import { HintFields } from './HintEditor';
+import { MovementFields, canMove } from './Movement';
 import { useObjectModel } from '../viewport/models';
 import { useModelThumb, usePieceThumbs, useSkyThumb } from '../viewport/pieces';
 import { cardClicked, dragCard } from '../viewport/dragging';
@@ -167,6 +168,7 @@ export function Inspector() {
             )}
             <PositionFields marker={marker} />
             {marker.kind === 'volume' && marker.addId && <BoxFields id={marker.addId} area={area.id} />}
+            {canMove(marker) && <MovementFields marker={marker} />}
             {advanced && Object.entries(marker.advanced).map(([k, v]) => <Prop key={k} label={k} value={String(v)} mono />)}
             {deletable && (
               <div className="row-buttons">
@@ -273,6 +275,8 @@ function SelectionNotes({ marker: m, moved }: { marker: SceneMarker; moved: bool
       if (choices > 1) notes.push({ text: `This is one monkey with ${choices} places to start. The game picks one at random, so the others are shown see-through.` });
       break;
   }
+  if (m.motion?.how === 'path' || m.motion?.how === 'circle') notes.push({ text: `The see-through picture shows how it moves. Drag the ${m.motion.how === 'path' ? 'purple ball' : 'white ball, the middle of the circle,'} to where ${m.motion.how === 'path' ? 'it should go' : 'you want it'}${m.motion.how === 'circle' ? '' : ', and the green arrow for up and down'}.` });
+  if (m.motion?.how === 'fall') notes.push({ text: 'The see-through picture shows how it falls. In the game it lies down on the first ground below.' });
   notes.push({ text: m.sky ? 'Pick another one under Sky & Ground.' : 'Drag it in the level to move it (hold Shift for up and down), or type a position.' });
   if (m.kind === 'volume' && m.addId) notes.push({ text: 'Drag the yellow handles to change its size.' });
   return <>{notes.map((n) => <div key={n.text} className={`note ${n.warn ? 'warn' : ''}`}>{n.text}{n.experimental && <span className="experimental">Experimental</span>}</div>)}</>;
@@ -409,8 +413,9 @@ function RoomScenery() {
   );
   return (
     <>
-      {group('Solid', usable.filter((m) => m.solid), 'Spike can stand on it.')}
-      {group('Scenery', usable.filter((m) => !m.solid), 'For looks; tick “Solid” in the Properties panel to make it firm.')}
+      {group('Moving', usable.filter((m) => m.motion ?? m.own), 'Moves by itself, as in its own level.')}
+      {group('Solid', usable.filter((m) => m.solid && !m.motion && !m.own), 'Spike can stand on it.')}
+      {group('Scenery', usable.filter((m) => !m.solid && !m.motion && !m.own), 'For looks; tick “Solid” in the Properties panel to make it firm.')}
     </>
   );
 }

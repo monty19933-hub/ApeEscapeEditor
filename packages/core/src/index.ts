@@ -38,6 +38,7 @@ export * from './formats/textureMoves.js';
 export * from './project/importAssets.js';
 export * from './game/monkeyPaths.js';
 export * from './game/footing.js';
+export * from './game/motion.js';
 export * from './project/mixCode.js';
 export * from './project/randomize.js';
 export * from './project/repaint.js';

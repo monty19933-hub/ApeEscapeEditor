@@ -7,6 +7,7 @@ import { effectiveMarkers, modelOf, pieceKey, placedThing, placementAt, placingB
 import type { AreaScene, SceneBatch, SceneMarker, Vec3 } from '@shared/api';
 import { pieceBottom } from '../state/pieceBottom';
 import { ObjectModel, facingOf, useObjectModel } from './models';
+import { stopsOf } from './movement';
 import { batchMaterial, dropMaterial } from './pieces';
 import { BOX_COLOR, GAME_TO_WORLD, MARKER_STYLE, WORLD_SCALE, batchGeometry, gizmoBusy, gizmoDone, toGame, toWorld } from './space';
 
@@ -22,6 +23,8 @@ export interface MouseRole {
   through?: boolean;
   /** Handle of the selected box: axis and side. */
   handle?: { axis: 0 | 1 | 2; side: 1 | -1 };
+  /** Handle of a place the selected thing goes to (null = the middle of its circle); `lift`: the arrow for up and down. */
+  stop?: { stop: number | null; lift: boolean };
 }
 const role = (o: THREE.Object3D) => o.userData as MouseRole;
 
@@ -40,6 +43,10 @@ export interface Picker {
   surface(x: number, y: number, skip?: string): Vec3 | null;
   /** The thing under a point on the screen that could be dragged from there. */
   thing(x: number, y: number): string | null;
+  /** Handle of a place the selected thing goes to, under the mouse. */
+  stop(x: number, y: number): { stop: number | null; lift: boolean } | null;
+  /** How far a thing would fall until it lies on something; null if there is nothing below. */
+  drop(m: SceneMarker): number | null;
 }
 /** Set while a level is on screen. */
 export let picker: Picker | null = null;
@@ -57,6 +64,7 @@ const needsSelecting = (m: SceneMarker) => m.kind === 'geometry' || m.kind === '
 interface Grab {
   marker?: SceneMarker;
   handle?: { axis: 0 | 1 | 2; side: 1 | -1; id: string; pos: Vec3; size: Vec3; offset: number };
+  stop?: { stop: number | null; lift: boolean };
   from: { x: number; y: number };
   started: boolean;
   /** Along the ground, level at one height, or straight up and down. */
@@ -133,12 +141,26 @@ export function DragTool({ scene: level }: { scene: AreaScene }) {
       const hit = ray.intersectObjects(meshes((u) => u.handle), false)[0];
       return hit ? role(hit.object).handle! : null;
     };
+    const stopAt = (x: number, y: number) => {
+      aim(x, y);
+      const hit = ray.intersectObjects(meshes((u) => u.stop), false)[0];
+      return hit ? role(hit.object).stop! : null;
+    };
+    /** Where the selected thing goes at the moment. */
+    const stopPlace = (stop: number | null): { m: SceneMarker; at: Vec3 } | null => {
+      const m = markerOf(st().selection), to = m && stopsOf(m.motion).find((s) => s.stop === stop)?.at;
+      return m && to ? { m, at: st().markerPos(m).map((c, k) => c + to[k]) as Vec3 } : null;
+    };
     const draggable = (id: string | null) => {
       const m = markerOf(id);
       return m && !m.sky && (!needsSelecting(m) || st().selection === m.id) ? m : undefined;
     };
 
-    const mine: Picker = { inside, surface, thing: (x, y) => (inside(x, y) ? draggable(thingAt(x, y))?.id ?? null : null) };
+    const drop = (m: SceneMarker) => {
+      const [x, y, z] = st().markerPos(m), foot = y + footOf(m), ground = below([x, foot, z], 0, m.id);
+      return ground === null ? null : Math.max(0, ground - foot);
+    };
+    const mine: Picker = { inside, surface, stop: stopAt, drop, thing: (x, y) => (inside(x, y) ? draggable(thingAt(x, y))?.id ?? null : null) };
     picker = mine;
 
     let grab: Grab | null = null;
@@ -159,7 +181,9 @@ export function DragTool({ scene: level }: { scene: AreaScene }) {
       if (e.button !== 0 || grab || !canvas.contains(e.target as Node) || st().placing !== null || st().tool === 'land' || gizmoBusy()) return;
       const h = handleAt(e.clientX, e.clientY);
       const fresh: Grab = { from: { x: e.clientX, y: e.clientY }, started: false, way: null, offset: { x: 0, y: 0 }, gap: 0, lift: 0 };
-      if (h) {
+      const s = stopAt(e.clientX, e.clientY);
+      if (s) grab = { ...fresh, stop: s };
+      else if (h) {
         const m = markerOf(st().selection);
         if (!m?.size || !m.addId) return;
         grab = { ...fresh, handle: { ...h, id: m.addId, pos: m.pos, size: m.size, offset: along(e.clientX, e.clientY, m.pos, h.axis) } };
@@ -197,6 +221,7 @@ export function DragTool({ scene: level }: { scene: AreaScene }) {
       const step = snap ? gridSize / 4 : 1;
       const q = (v: number) => Math.round(v / step) * step;
       if (g.handle) return stretch(g.handle, e, q);
+      if (g.stop) return pull(g, g.stop, e, q);
       const way = e.shiftKey ? 'lift' : 'ground';
       if (!g.way || (g.way === 'lift') !== (way === 'lift')) anchor(g, way, g.way ? e.clientX : g.from.x, g.way ? e.clientY : g.from.y);
       const m = markerOf(g.marker!.id);
@@ -222,6 +247,29 @@ export function DragTool({ scene: level }: { scene: AreaScene }) {
       if (to.some((v, i) => v !== pos[i])) st().dragMarker(m, to);
     };
 
+    /** Drag a place the thing goes to: level at its height, or straight up and down. */
+    const pull = (g: Grab, { stop, lift }: NonNullable<Grab['stop']>, e: PointerEvent, q: (v: number) => number) => {
+      const now = stopPlace(stop), way = lift || e.shiftKey ? 'lift' : 'level';
+      if (!now) return;
+      if (g.way !== way) {
+        const x = g.way ? e.clientX : g.from.x, y = g.way ? e.clientY : g.from.y, s = toScreen(now.at);
+        g.way = way;
+        g.offset = { x: x - s.x, y: y - s.y };
+        g.lift = -along(x, y, now.at, 1);
+      }
+      let to: Vec3 | null;
+      if (way === 'lift') to = [now.at[0], q(now.at[1] + along(e.clientX, e.clientY, now.at, 1) + g.lift), now.at[2]];
+      else {
+        aim(e.clientX - g.offset.x, e.clientY - g.offset.y);
+        // The middle of a standing circle stays in the circle's plane.
+        const own = now.m.motion, across = own?.how === 'circle' && own.plane !== 'flat' ? (own.plane === 'x' ? 2 : 0) : 1;
+        const hit = across === 1 ? onPlane(now.at[1]) : ray.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3().setComponent(across, 1), toWorld(now.at)), new THREE.Vector3());
+        const spot = hit instanceof THREE.Vector3 ? (hit.distanceTo(ray.ray.origin) < FAR ? toGame(hit) : null) : hit;
+        to = spot && (spot.map((c, k) => (k === across ? now.at[k] : q(c))) as Vec3);
+      }
+      if (to) st().dragStop(now.m, stop, to.map((v) => Math.max(-32000, Math.min(32000, Math.round(v)))) as Vec3);
+    };
+
     const stretch = (h: NonNullable<Grab['handle']>, e: PointerEvent, q: (v: number) => number) => {
       const moved = along(e.clientX, e.clientY, h.pos, h.axis) - h.offset;
       const pos = [...h.pos] as Vec3, size = [...h.size] as Vec3;
@@ -242,7 +290,7 @@ export function DragTool({ scene: level }: { scene: AreaScene }) {
       if (!e) return;
       if (grab) follow(e);
       else if (canvas.contains(e.target as Node) && !e.buttons && st().placing === null && st().tool !== 'land') {
-        canvas.style.cursor = !gizmoBusy() && (handleAt(e.clientX, e.clientY) || draggable(thingAt(e.clientX, e.clientY))) ? 'grab' : '';
+        canvas.style.cursor = !gizmoBusy() && (stopAt(e.clientX, e.clientY) || handleAt(e.clientX, e.clientY) || draggable(thingAt(e.clientX, e.clientY))) ? 'grab' : '';
       }
     };
     const move = (e: PointerEvent) => { last = e; frame ||= requestAnimationFrame(run); };

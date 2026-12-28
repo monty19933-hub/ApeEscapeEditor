@@ -212,8 +212,8 @@ describe.skipIf(!haveSource)('hint robots on the disc', () => {
       });
     }
     expect(without).toBeGreaterThan(30);
-    // A new box needs a second copy of the collision table, and some rooms the model too: the largest have no space for them.
-    expect(tooBig).toEqual([0x03, 0x09, 0x1d, 0x21, 0x23, 0x30, 0x47, 0x4b, 0x50]);
+    // The two fullest rooms have no space for one more robot.
+    expect(tooBig).toEqual([0x23, 0x30]);
   });
 
   it('changes what an original robot says, its kind and its direction, and nothing else', () => {

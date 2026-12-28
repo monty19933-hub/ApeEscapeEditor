@@ -5,6 +5,7 @@
  * verified in the emulator before the UI exposes it as finished.
  */
 import { homeAt, turnShape } from '../formats/collision.js';
+import { Movers, type Motion, type MovingPart } from '../game/motion.js';
 import { encodeGameText } from '../formats/gameText.js';
 import { HintPage, HintTexts } from '../formats/hintText.js';
 import { Exit, HINT_RECORD_TYPE, isSkyType, Level, parseLevel, TURNED_RENDER_TYPE, Terrain, Vec3, rotate, turnedPoint } from '../formats/level.js';
@@ -108,6 +109,8 @@ export interface AddSceneryEdit {
   collision: boolean;
   /** Solid part, if it is not all of the piece (of a tree, only the trunk): half width, height and half depth, and the middle of its underside from `pos`. */
   box?: { size: Vec3; at: Vec3 };
+  /** How it moves by itself. */
+  motion?: Motion;
 }
 
 /** Surface attribute words for new collision boxes (docs/re/level-format.md §5.3). */
@@ -133,6 +136,16 @@ export interface AddVolumeEdit {
   pos: Vec3;
   size: Vec3;
   surface: SurfaceName;
+  motion?: Motion;
+}
+
+/** Let an original scenery piece with a solid part of its own move in another way, or stand still. */
+export interface MotionEdit {
+  type: 'motion';
+  area: number;
+  kind: 'instance';
+  index: number;
+  motion: Motion;
 }
 
 /** The three kinds of hint robot, in the order of the game's own numbers. */
@@ -217,7 +230,7 @@ export interface LookEdit {
  * `mix`: made by the randomizer (project/randomize.ts) from this code, so the next mix may replace it.
  * `made`: part of a random level (land/generate.ts) with this code.
  */
-export type LevelEdit = (LandEdit | LookEdit | PositionEdit | AddItemEdit | AddMonkeyEdit | AddObjectEdit | AddSceneryEdit | AddVolumeEdit | AddHintEdit | HintEdit | MonkeyEdit | RemoveEdit | StageEdit | OrderEdit | TerrainEdit) & { mix?: string; made?: string };
+export type LevelEdit = (LandEdit | LookEdit | PositionEdit | AddItemEdit | AddMonkeyEdit | AddObjectEdit | AddSceneryEdit | AddVolumeEdit | AddHintEdit | HintEdit | MonkeyEdit | MotionEdit | RemoveEdit | StageEdit | OrderEdit | TerrainEdit) & { mix?: string; made?: string };
 
 export interface EditsFile {
   format: 1;
@@ -430,6 +443,7 @@ function compileIn(original: Uint8Array, level: Level, edits: LevelEdit[], ctx: 
     if (e.kind === 'volume') {
       const home = homeAt(level.collision.volumes[e.index], e.pos.map(Math.round) as Vec3);
       for (let k = 0; k < 3; k++) v.setInt16(f.offset + 0x24 + k * 2, checkS16(home[k]), true);
+      moveWays(v, level, [level.collision.volumes[e.index]], e.pos);
     }
     if (e.kind === 'instance') {
       // Placed collision volumes name the scenery piece they belong to; move them too
@@ -443,6 +457,7 @@ function compileIn(original: Uint8Array, level: Level, edits: LevelEdit[], ctx: 
           v.setInt16(vol.offset + 0x24 + k * 2, checkS16(home[k]), true);
         }
       }
+      moveWays(v, level, level.collision.volumes.filter((vol) => vol.instance === e.index), e.pos, ins.pos);
     }
   }
 
@@ -494,9 +509,17 @@ function compileIn(original: Uint8Array, level: Level, edits: LevelEdit[], ctx: 
   const goneVolumes = new Set(volumeRemoves.map((r) => r.index));
   const robots = level.hints.filter((h) => !goneVolumes.has(h.volume)).length + hintAdds.length;
   if (robots > MAX_HINTS_PER_AREA) throw new Error(`A room can have at most ${MAX_HINTS_PER_AREA} hint robots; this one would have ${robots}.`);
-  if (sceneryAdds.length || volumeAdds.length || hintAdds.length) {
+  const movers = new Movers(level.collision.nodes.length, level.collision.events.length);
+  const goneInstances = new Set(instanceRemoves.map((r) => r.index));
+  for (const e of edits) {
+    if (e.type !== 'motion' || goneInstances.has(e.index)) continue;
+    const parts = level.collision.volumes.flatMap((vol, index) => (vol.instance === e.index ? [{ bytes: out.subarray(vol.offset, vol.offset + VOLUME), index }] : []));
+    if (!parts.length) throw new Error(`Scenery piece ${e.index + 1} is part of the level's fixed walls and cannot move. A copy of it can.`);
+    movers.move(parts, e.motion);
+  }
+  if (sceneryAdds.length || volumeAdds.length || hintAdds.length || movers.nodes.length || movers.events.length) {
     const gridCleared = edits.some((e) => e.type === 'terrain' && e.clearGrid);
-    out = addScenery(out, level, sceneryAdds, tail, hintAdds.map((h) => boxVolume({ ...h, size: HINT_BOX, surface: 'solid' })), volumeAdds.map(boxVolume), gridCleared, imports);
+    out = addScenery(out, level, sceneryAdds, tail, hintAdds.map((h) => boxVolume({ ...h, size: HINT_BOX, surface: 'solid' })), volumeAdds, gridCleared, movers, imports);
   }
   const look = edits.find((e): e is LookEdit => e.type === 'look');
   if (look?.sky !== undefined && imports) out = replaceSky(out, level, imports, imports.room(look.sky), tail);
@@ -1212,6 +1235,14 @@ export function sectionsEnd(bytes: Uint8Array): number {
   return end;
 }
 
+/** The unused stretch that `size` bytes fill best. */
+function freePlace(tail: Tail, size: number, min: number, max = Infinity) {
+  return (tail.free ?? []).map((f) => {
+    const at = Math.max((f.at + 3) & ~3, min);
+    return { f, at, left: f.at + f.size - at - size };
+  }).filter((x) => x.left >= 0 && x.at <= max).sort((a, b) => a.left - b.left)[0];
+}
+
 /**
  * Place `data` after everything appended so far (4-byte aligned), growing the
  * member by whole sectors when needed. Nothing exists after the last section in
@@ -1219,10 +1250,7 @@ export function sectionsEnd(bytes: Uint8Array): number {
  * for data that is found by its distance from there.
  */
 export function appendData(bytes: Uint8Array, tail: Tail, data: Uint8Array, min = 0, max = Infinity): { bytes: Uint8Array; offset: number } {
-  const fits = (tail.free ?? []).map((f) => {
-    const at = Math.max((f.at + 3) & ~3, min);
-    return { f, at, left: f.at + f.size - at - data.length };
-  }).filter((x) => x.left >= 0 && x.at <= max).sort((a, b) => a.left - b.left)[0];
+  const fits = freePlace(tail, data.length, min, max);
   if (fits) {
     const { f, at } = fits, behind = (at + data.length + 3) & ~3, end = f.at + f.size;
     bytes.set(data, at);
@@ -1254,13 +1282,18 @@ const VOLUME = 56;
  * volumes appended, are written after the level data; the geometry header's
  * word offsets (+0x0C instances, +0x10 collision) are redirected to them.
  */
-function addScenery(bytes: Uint8Array, level: Level, adds: AddSceneryEdit[], tail: Tail, firstVolumes: Uint8Array[], extraVolumes: Uint8Array[], gridCleared: boolean, imports?: Gathered): Uint8Array {
+function addScenery(bytes: Uint8Array, level: Level, adds: AddSceneryEdit[], tail: Tail, firstVolumes: Uint8Array[], boxes: AddVolumeEdit[], gridCleared: boolean, movers: Movers, imports?: Gathered): Uint8Array {
   const s4 = level.sections[3].offset;
   if (s4 & 3) throw new Error('Unexpected geometry alignment');
   const nIns = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(instanceList(bytes, level), true);
   const newIns: Uint8Array[] = [];
   // Hint robots name their volume by number, so theirs come right after the original ones.
   const newVols: Uint8Array[] = [...firstVolumes];
+  const put = (vols: Uint8Array[], motion?: Motion) => {
+    const parts: MovingPart[] = vols.map((r, k) => ({ bytes: r, index: level.collision.volumes.length + newVols.length + k }));
+    if (motion) movers.move(parts, motion);
+    newVols.push(...vols);
+  };
   const numbers = new Map<string, number>();
   adds.forEach((a, k) => {
     if (isBrought(a) && imports) {
@@ -1274,31 +1307,76 @@ function addScenery(bytes: Uint8Array, level: Level, adds: AddSceneryEdit[], tai
         numbers.set(key, (number = placed.number));
       }
       newIns.push(turnedInstance(from.level, a, number));
-      if (a.collision && a.box) newVols.push(ownBox(a, a.box));
-      else if (a.collision) newVols.push(...broughtVolumes(from.level, a, nIns + k));
+      const own = !a.collision ? [] : a.box ? [ownBox(a, a.box)] : broughtVolumes(from.level, a, nIns + k);
+      put(a.motion ? movingParts(from.level, a, own, nIns + k, a.motion) : own, a.motion);
       return;
     }
     const t = level.instances[a.template];
     if (!t) throw new Error(`Scenery piece ${a.template + 1} does not exist in this room.`);
     // Copy from the original level: other edits (removal, Fresh Level) may have parked the template.
     newIns.push(turnedInstance(level, a));
-    if (!a.collision) return;
-    if (a.box) { newVols.push(ownBox(a, a.box)); return; }
     const index = nIns + k;
-    const turn = (a.turn ?? 0) & 3;
-    let own = false;
-    for (const vol of level.collision.volumes) {
-      if (vol.instance !== a.template) continue;
-      own = true;
-      newVols.push(turnedVolume(level, a, vol, index));
-    }
-    if (!own) newVols.push(pieceBox(level, a.template, turn, a.pos));
+    const own = !a.collision ? [] : a.box ? [ownBox(a, a.box)]
+      : level.collision.volumes.filter((vol) => vol.instance === a.template).map((vol) => turnedVolume(level, a, vol, index));
+    if (a.collision && !own.length) own.push(pieceBox(level, a.template, (a.turn ?? 0) & 3, a.pos));
+    put(a.motion ? movingParts(level, a, own, index, a.motion) : own, a.motion);
   });
 
-  newVols.push(...extraVolumes);
+  for (const b of boxes) put([boxVolume(b)], b.motion);
   if (newIns.length) bytes = appendInstances(bytes, level, newIns, tail);
-  if (newVols.length) bytes = addVolumes(bytes, s4, newVols, tail, gridCleared);
+  if (newVols.length || movers.nodes.length || movers.events.length) bytes = addVolumes(bytes, s4, newVols, tail, gridCleared, movers);
   return bytes;
+}
+
+/**
+ * The volumes of a piece that moves. The game puts a piece where its volume is, so only one that is right
+ * at the piece may name it. Without such a one, a volume that nothing bumps into takes the piece along.
+ */
+function movingParts(level: Level, a: AddSceneryEdit, vols: Uint8Array[], index: number, motion: Motion): Uint8Array[] {
+  const view = (r: Uint8Array) => new DataView(r.buffer, r.byteOffset, r.byteLength);
+  const pos = a.pos.map(Math.round);
+  let lead = vols.find((r) => pos.every((c, k) => view(r).getInt16(k * 2, true) === c));
+  if (!vols.length && (motion.how === 'push' || ('start' in motion && motion.start === 'step'))) throw new Error(`Spike cannot ${motion.how === 'push' ? 'push' : 'step on'} something that is not solid. Tick “Solid” for this piece.`);
+  // What falls or is pushed is a single volume, right where the piece is.
+  if (vols.length && (motion.how === 'push' || motion.how === 'fall') && (vols.length > 1 || !lead)) vols = [(lead = centredBox(level, a, motion.how))];
+  for (const r of vols) view(r).setInt16(0x0e, r === lead ? index : -1, true);
+  if (lead) return vols;
+  const guide = boxVolume({ pos: a.pos, size: [16, 16, 16], surface: 'solid' });
+  view(guide).setUint16(0x18, 0x8001, true);
+  view(guide).setInt16(0x0e, index, true);
+  return [guide, ...vols];
+}
+
+/** How far a piece that can be pushed may reach below its own place, which the game puts on the ground. */
+const PUSHED_FOOT = 48;
+
+/** Whether a piece can fall or be pushed: the game does this with a single volume, and draws the piece where that is. */
+export function canBecome(level: Level, instance: number, how: 'fall' | 'push'): boolean {
+  const own = level.collision.volumes.filter((v) => v.instance === instance), at = level.instances[instance]?.pos;
+  if (own.length === 1 && own[0].pos.every((c, k) => c === at[k])) return true;
+  const b = pieceBounds(level, instance);
+  return !!b && b.min[1] <= -16 && (how === 'fall' || b.max[1] <= PUSHED_FOOT);
+}
+
+/** A box around a piece whose middle is the piece's own place: from there up to its top. */
+function centredBox(level: Level, a: AddSceneryEdit, how: 'fall' | 'push'): Uint8Array {
+  const b = pieceBounds(level, a.template, (a.turn ?? 0) & 3);
+  if (!b || !canBecome(level, a.template, how)) throw new Error(how === 'push' ? 'This piece reaches below its own place, so it would sink into the ground. Use another piece for pushing.' : 'This piece hangs below its own place, so it cannot fall with Spike on it. Use another piece.');
+  const half = (k: 0 | 2) => Math.max(16, Math.round(Math.max(Math.abs(b.min[k]), Math.abs(b.max[k]))));
+  return boxVolume({ pos: a.pos, size: [half(0), Math.round(-b.min[1]), half(2)], surface: 'solid' });
+}
+
+/** Take the ways of original moving volumes along when they are moved. No two volumes of the disc share a way. */
+function moveWays(v: DataView, level: Level, vols: Level['collision']['volumes'], to: Vec3, from: Vec3 = vols[0].pos): void {
+  const seen = new Set<number>();
+  for (const vol of vols) {
+    if (vol.kind === 9) continue;
+    for (let k = vol.path; level.collision.nodes[k] && !seen.has(k); k = level.collision.nodes[k].next) {
+      const n = level.collision.nodes[k];
+      seen.add(k);
+      n.pos.forEach((c, i) => v.setInt16(n.offset + i * 2, checkS16(c + Math.round(to[i]) - from[i]), true));
+    }
+  }
 }
 
 /** The solid part of a piece that is not solid all over. */
@@ -1344,7 +1422,17 @@ function turnedVolume(level: Level, a: AddSceneryEdit, vol: Level['collision']['
     rv.setInt16(0x24 + i * 2, checkS16(home[i]), true);
   }
   rv.setInt16(0x0e, index, true);
+  if (vol.path >= 0 || (vol.event >= 0 && vol.kind !== 9)) stopVolume(rv); // or it would go the way of the original
   return r;
+}
+
+/** Turn a volume that moves into a plain one. */
+function stopVolume(v: DataView): void {
+  v.setUint16(0x12, 0, true);
+  v.setUint16(0x18, (v.getUint16(0x18, true) & 0x8000) | 1, true);
+  v.setUint16(0x20, 0xffff, true); // everywhere
+  v.setInt16(0x22, -1, true); // no path
+  v.setInt16(0x30, -1, true); // no event
 }
 
 /**
@@ -1357,52 +1445,68 @@ function broughtVolumes(level: Level, a: AddSceneryEdit, index: number): Uint8Ar
   return own.map((vol) => {
     const r = turnedVolume(level, a, vol, index);
     const v = new DataView(r.buffer);
-    v.setUint16(0x12, 0, true); // static solid
-    v.setUint16(0x18, 0x0001, true);
-    v.setUint16(0x20, 0xffff, true); // everywhere
-    v.setInt16(0x22, -1, true); // no path
+    stopVolume(v);
     for (let k = 0; k < 3; k++) v.setInt16(0x2a + k * 2, 0, true);
-    v.setInt16(0x30, -1, true); // no event
     return r;
   });
 }
 
 /**
- * Append block C volumes by rebuilding the collision sub-table. With the wall grid
- * cleared no cell leads to a block B record any more, so those (most of the table)
- * are dropped and the new table usually fits where the old one was: without this
- * the largest indoor rooms could not hold even a floor.
+ * Append volumes (block C) and what moving ones need (blocks D and E) to the collision sub-table. The game
+ * finds each block by an offset of its own (0x80032030), so blocks that no longer fit where the three were go
+ * behind the level, and the others stay. With the wall grid cleared no cell leads to a block B record any
+ * more: its place is used, too, or the largest indoor rooms could not hold even a floor.
+ * A block can only be behind the beginning of the table: if there is no free stretch there but one that
+ * takes the whole table, this moves.
  */
-function addVolumes(bytes: Uint8Array, s4: number, vols: Uint8Array[], tail: Tail, gridCleared: boolean): Uint8Array {
+function addVolumes(bytes: Uint8Array, s4: number, vols: Uint8Array[], tail: Tail, gridCleared: boolean, movers: Movers): Uint8Array {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const sub = s4 + v.getUint32(s4 + 0x10, true) * 4;
+  let sub = s4 + v.getUint32(s4 + 0x10, true) * 4;
   const so = Array.from({ length: 5 }, (_, i) => v.getUint32(sub + i * 4, true));
-  const nC = v.getUint16(sub + so[2], true);
-  const nE = v.getUint16(sub + so[4], true);
-  const oldSize = so[4] + 2 + nE * 16;
-  // Offsets of blocks C, D, E in the new table (each block starts with a u16 count).
-  const cAt = gridCleared ? so[1] + 2 : so[2];
-  const dAt = cAt + (so[3] - so[2]) + vols.length * VOLUME;
-  const eAt = dAt + (so[4] - so[3]);
-  const table = new Uint8Array(eAt + 2 + nE * 16);
-  table.set(bytes.subarray(sub, sub + (gridCleared ? so[1] : so[2]))); // offsets, block A (and B)
-  table.set(bytes.subarray(sub + so[2], sub + so[2] + 2 + nC * VOLUME), cAt);
-  vols.forEach((r, k) => table.set(r, cAt + 2 + (nC + k) * VOLUME));
-  table.set(bytes.subarray(sub + so[3], sub + oldSize), dAt);
-  const tv = new DataView(table.buffer);
-  if (gridCleared) tv.setUint16(so[1], 0, true);
-  tv.setUint16(cAt, nC + vols.length, true);
-  tv.setUint32(8, cAt, true);
-  tv.setUint32(12, dAt, true);
-  tv.setUint32(16, eAt, true);
-  if (table.length <= oldSize) {
-    bytes.fill(0, sub, sub + oldSize);
-    bytes.set(table, sub);
-    return bytes;
+  const grown = [{ k: 2, size: VOLUME, more: vols }, { k: 3, size: 16, more: movers.nodes }, { k: 4, size: 16, more: movers.events }].map(({ k, size, more }) => {
+    const n = v.getUint16(sub + so[k], true), old = bytes.subarray(sub + so[k], sub + so[k] + 2 + n * size);
+    const block = new Uint8Array(old.length + more.length * size);
+    block.set(old);
+    more.forEach((r, i) => block.set(r, old.length + i * size));
+    new DataView(block.buffer).setUint16(0, n + more.length, true);
+    return { k, block };
+  });
+  const from = gridCleared ? so[1] + 2 : so[2], to = so[4] + 2 + v.getUint16(sub + so[4], true) * 16;
+  // Each block begins with its count; the records behind it lie on whole words.
+  const next = (at: number) => at + ((6 - (at & 3)) & 3);
+  const room = (which: number) => grown.reduce((at, { block }, i) => (which & (1 << i) ? next(at) + block.length : at), from);
+  const size = (which: number) => grown.reduce((n, { block }, i) => (which & (1 << i) ? n + block.length : n), 0);
+  let stay = [0, 1, 2, 3, 4, 5, 6, 7].filter((w) => room(w) <= to).reduce((a, b) => (size(b) > size(a) ? b : a));
+  bytes.fill(0, sub + from, sub + to);
+  if (gridCleared) v.setUint16(sub + so[1], 0, true);
+  if (grown.some(({ block }, i) => !(stay & (1 << i)) && !freePlace(tail, block.length + 2, sub)) && freePlace(tail, room(7), s4)) {
+    const table = new Uint8Array(room(7));
+    table.set(bytes.subarray(sub, sub + from));
+    const { offset } = appendData(bytes, tail, table, s4);
+    bytes.fill(0, sub, sub + to);
+    tail.free!.push({ at: sub, size: to });
+    v.setUint32(s4 + 0x10, (offset - s4) / 4, true);
+    sub = offset;
+    stay = 7;
   }
-  const placed = appendData(bytes, tail, table, s4);
-  new DataView(placed.bytes.buffer, placed.bytes.byteOffset, placed.bytes.byteLength).setUint32(s4 + 0x10, (placed.offset - s4) / 4, true);
-  return placed.bytes;
+  let at = from;
+  for (const [i, { k, block }] of grown.entries()) {
+    let offset: number;
+    if (stay & (1 << i)) {
+      offset = next(at);
+      bytes.set(block, sub + offset);
+      at = offset + block.length;
+    } else {
+      const data = new Uint8Array(block.length + 2);
+      data.set(block, 2);
+      const placed = appendData(bytes, tail, data, sub);
+      bytes = placed.bytes;
+      offset = placed.offset + 2 - sub;
+    }
+    new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).setUint32(sub + k * 4, offset, true);
+  }
+  if (stay !== 7 && at < to) tail.free?.push({ at: sub + at, size: to - at });
+  return bytes;
 }
 
 /** Bring the models of hint robots the room does not have: without its model a robot stops the game. */

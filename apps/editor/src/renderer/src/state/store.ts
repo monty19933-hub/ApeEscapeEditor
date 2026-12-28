@@ -1,13 +1,14 @@
 import { create } from 'zustand';
 import { pieceBottom } from './pieceBottom';
 import { toGameChars } from '@aee/core/src/formats/gameText';
+import { DEFAULT_NEAR, type Motion, motionFromWay, onCircle, type PathMotion } from '@aee/core/src/game/motion';
 import { isGameEdit, isOriginalOrder, LEVEL_ORDER } from '@aee/core/src/game/levelOrder';
 import { type LandTool, redraw } from '@aee/core/src/land/draw';
 import type { LandEdit as CoreLand } from '@aee/core/src/land/build';
 import type { LandPlan } from '@aee/core/src/land/plan';
 import type { LevelEdit as CoreEdit } from '@aee/core/src/project/levelEdits';
 import type {
-  AddHintEdit, AddItemEdit, AddMonkeyEdit, MonkeyDress, MonkeyTemper, MonkeyTrait, AddObjectEdit, AddSceneryEdit, AddVolumeEdit, AreaScene, BuildOutcome, HintEdit, HintInfo, HintRobotKind, LandEdit, LandResult, OrderEdit, LevelEdit, LoadedGame, LookEdit, MarkerKind, ModelId, MonkeyEdit, MonkeyModelId, PositionEdit, ProjectInfo, AreaSummary, RoomAssets, RoomUsage, SceneBatch, ObjectTypeInfo, SceneMarker,
+  AddHintEdit, AddItemEdit, AddMonkeyEdit, MonkeyDress, MonkeyTemper, MonkeyTrait, AddObjectEdit, AddSceneryEdit, AddVolumeEdit, AreaScene, BuildOutcome, HintEdit, HintInfo, HintRobotKind, LandEdit, LandResult, MotionEdit, OrderEdit, LevelEdit, LoadedGame, LookEdit, MarkerKind, ModelId, MonkeyEdit, MonkeyModelId, PositionEdit, ProjectInfo, AreaSummary, RoomAssets, RoomUsage, SceneBatch, ObjectTypeInfo, SceneMarker,
   StageEdit, StageSummary, SurfaceName, TerrainEdit, TextureInfo, Vec3, MixResult } from '@shared/api';
 
 type AddKind = 'item' | 'monkey' | 'object' | 'scenery' | 'volume' | 'hint';
@@ -27,11 +28,12 @@ const landKey = (area: number) => `land:${area}`;
 /** The new land of a room, if it has become a random level. */
 export const landIn = (edits: Edits, area: number | null): LandEdit | undefined => (area === null ? undefined : edits[landKey(area)] as LandEdit | undefined);
 /** Preview meshes are kept per room and piece. */
+const motionKey = (area: number, piece: number) => `motion:${area}:instance:${piece}`;
 export const pieceKey = (area: number, piece: ModelId) => `${area}:${piece}`;
 /** Same keying as the core library (one entry per edited target). */
 export const keyOf = (e: LevelEdit) =>
   e.type === 'terrain' ? `terrain:${e.area}` : e.type === 'look' ? lookKey(e.area) : e.type === 'land' ? landKey(e.area) : e.type === 'stage' ? `stage:${e.stage}` : e.type === 'order' ? 'order'
-    : e.type === 'add' ? addKey(e.area, e.kind, e.id) : e.type === 'remove' ? removeKey(e.area, e.kind, e.index) : e.type === 'hint' ? hintKey(e.area, e.index) : e.type === 'monkey' ? monkeyKey(e.area, e.index)
+    : e.type === 'add' ? addKey(e.area, e.kind, e.id) : e.type === 'remove' ? removeKey(e.area, e.kind, e.index) : e.type === 'hint' ? hintKey(e.area, e.index) : e.type === 'monkey' ? monkeyKey(e.area, e.index) : e.type === 'motion' ? motionKey(e.area, e.index)
       : `position:${e.area}:${e.kind}:${e.index}`;
 
 /** What a marker of each kind is called when added to, or removed from, the project. */
@@ -131,6 +133,7 @@ export const LAYERS = [
   { key: 'triggers', label: 'Exits' },
   { key: 'spawns', label: 'Player starts' },
   { key: 'paths', label: 'Monkey paths' },
+  { key: 'moves', label: 'Movements' },
   { key: 'sky', label: 'Sky' },
 ] as const;
 export type LayerKey = (typeof LAYERS)[number]['key'];
@@ -207,9 +210,9 @@ interface EditorState {
   /** Add an object, of a type in this room or in room `from`. */
   addObject(objectType: number, pos: Vec3, from?: number): boolean;
   /** Add an invisible collision box with its bottom at `pos`. */
-  addBox(surface: SurfaceName, pos: Vec3, size?: Vec3): boolean;
-  /** Add a copy of a scenery piece; solid pieces bring their collision volume. */
-  addScenery(template: number, pos: Vec3, turn?: number, solid?: boolean, from?: number): boolean;
+  addBox(surface: SurfaceName, pos: Vec3, size?: Vec3, motion?: Motion): boolean;
+  /** Add a copy of a scenery piece; solid pieces bring their collision volume, and what moves in the game goes on moving (`motion` null: not). */
+  addScenery(template: number, pos: Vec3, turn?: number, solid?: boolean, from?: number, motion?: Motion | null): boolean;
   /** Add a hint robot. */
   addHint(pos: Vec3, info?: Partial<HintInfo>): boolean;
   /** Change what a hint robot does or says. */
@@ -217,6 +220,12 @@ interface EditorState {
   /** Give an original hint robot its own text, kind and direction back. */
   /** Give an original hint robot or monkey back what it was in the game. */
   restore(m: SceneMarker): void;
+  /** Let something move by itself; undefined = as it did in the original, or not at all. */
+  setMotion(m: SceneMarker, motion: Motion | undefined, label?: string): void;
+  /** Put copies of something that goes round on its circle, so that there are `count` at equal distances. */
+  shareCircle(m: SceneMarker, count: number): void;
+  /** Drag one of the places it goes to (`null`: the middle of its circle), `to` in the level. */
+  dragStop(m: SceneMarker, stop: number | null, to: Vec3): void;
   setBox(id: string, change: { size?: Vec3; surface?: SurfaceName }, label?: string): void;
   setMonkeyText(m: SceneMarker, field: 'name' | 'description', text: string): void;
   /** Change the clothes or the gear of a monkey. */
@@ -306,14 +315,14 @@ function addedMarker(e: AddEdit, { scene, edits, game, assets }: Room & { scene:
   const base = { id: newMarkerId(e.kind, e.id), addId: e.id, props: { Status: 'New in this project' } as SceneMarker['props'], advanced: {} as SceneMarker['advanced'] };
   switch (e.kind) {
     case 'volume':
-      return { ...base, kind: 'volume', target: { kind: 'volume', index: -1 }, size: e.size, surface: e.surface, label: e.id.startsWith('fresh-floor-') ? 'Floor' : `New ${SURFACE_LABEL[e.surface]} box`, pos: e.pos };
+      return { ...base, kind: 'volume', target: { kind: 'volume', index: -1 }, size: e.size, surface: e.surface, ...inWords(e.motion), canFall: true, canPush: true, label: e.id.startsWith('fresh-floor-') ? 'Floor' : `New ${SURFACE_LABEL[e.surface]} box`, pos: e.pos };
     case 'hint':
       return { ...base, kind: 'hint', target: { kind: 'volume', index: -1 }, hint: { robot: e.robot, angle: e.angle, pages: e.pages }, label: HINT_NAME[e.robot], pos: e.pos };
     case 'scenery': {
-      const ownShape = e.from === undefined ? !!scene.markers.find((m) => m.kind === 'geometry' && !m.addId && m.target.index === e.template)?.solid
-        : !!assets[e.from]?.pieces.find((p) => p.index === e.template)?.solid;
+      const original = e.from === undefined ? scene.markers.find((m) => m.kind === 'geometry' && !m.addId && m.target.index === e.template) : assets[e.from]?.pieces.find((p) => p.index === e.template);
+      const ownShape = !!original?.solid;
       return {
-        ...base, ...(e.from === undefined ? {} : { from: e.from }), kind: 'geometry', target: { kind: 'instance', index: -1 }, template: e.template, solid: e.collision, ownShape, label: e.from === undefined ? `Copy of scenery piece ${e.template + 1}` : `Scenery from ${stageLabel(game, e.from)}`, pos: e.pos,
+        ...base, ...inWords(e.motion), canFall: !!original?.canFall, canPush: !!original?.canPush && e.collision, ...(e.from === undefined ? {} : { from: e.from }), kind: 'geometry', target: { kind: 'instance', index: -1 }, template: e.template, solid: e.collision, ownShape, label: e.from === undefined ? `Copy of scenery piece ${e.template + 1}` : `Scenery from ${stageLabel(game, e.from)}`, pos: e.pos,
         props: { ...base.props, ...(e.from === undefined ? {} : { From: `${roomLabel(game, e.from)}, piece ${e.template + 1}` }), Collision: e.collision ? 'Solid' : 'None (you can walk through it)' }, advanced: { 'Copied from': e.template + 1 },
       };
     }
@@ -373,6 +382,10 @@ export function effectiveMarkers({ scene, edits, game, assets }: Room): SceneMar
       const at = e.node === undefined ? undefined : nodePos(edits, area, scene.navNodes, e.node);
       const place = at && { target: { kind: 'monkeyNode' as const, index: e.node! }, pos: at, props: {}, alternative: undefined, advanced: { ...m.advanced, 'Nav node': e.node! } };
       return { ...m, ...dressed(m, e, game), ...(text ? { text, label: text.name || m.label } : {}), ...place };
+    }
+    if (m.kind === 'geometry') {
+      const e = edits[motionKey(area, m.target.index)] as MotionEdit | undefined;
+      return e ? { ...m, own: undefined, moves: undefined, ...inWords(e.motion) } : m;
     }
     if (!m.hint) return m;
     const { robot, angle, pages } = { ...m.hint, ...(edits[hintKey(area, m.target.index)] as HintEdit | undefined) };
@@ -487,6 +500,24 @@ export function roomLabel(game: LoadedGame | null, areaId: number): string {
   return `${st.name ?? `Stage ${st.stageNumber}`}${st.areas.length > 1 ? `, Room ${a.room}` : ''}`;
 }
 
+/** How a movement is shown: exact ways of the game also in the editor's own words, if there are any for them. */
+function inWords(motion: Motion | undefined): Pick<SceneMarker, 'motion' | 'own'> {
+  if (motion?.how !== 'own') return motion ? { motion } : {};
+  const { way, start, near } = motion, words = motionFromWay(way);
+  return { own: motion, ...(words ? { motion: { ...words, ...(start ? { start } : {}), ...(near === undefined ? {} : { near }) } } : {}) };
+}
+
+/** What something does that is told to move in a way it did not before. */
+export function firstMotion(how: Exclude<Motion['how'], 'own'>, solid: boolean): Motion {
+  const start = solid ? { start: 'step' as const } : {};
+  switch (how) {
+    case 'path': return { how, stops: [[0, -768, 0]], back: 'same', speed: 700, wait: 1, ...start } satisfies PathMotion;
+    case 'circle': return { how, centre: [768, 0, 0], plane: 'flat', time: 8 };
+    case 'fall': return { how, ...(solid ? { start: 'step' } : { start: 'near', near: DEFAULT_NEAR }), delay: 0.7, back: 4000 };
+    default: return { how };
+  }
+}
+
 const NEW_TEXT: HintInfo['pages'] = [{ speaker: 'professor', text: 'Welcome to a brand new level!' }];
 
 /** A room of which nothing has been read yet. */
@@ -596,6 +627,16 @@ export const useEditor = create<EditorState>((set, get) => {
     if (next.description === own.text?.description) delete next.description;
     const changed = next.clothes ?? next.gear ?? next.temper ?? next.name ?? next.description ?? next.node;
     change(label, key, changed === undefined ? undefined : next);
+  };
+  /** The edit that lets something move in a way. */
+  const withMotion = (m: SceneMarker, motion: Motion | undefined): [string, LevelEdit | undefined] | null => {
+    const { areaId: area, edits } = get();
+    if (area === null) return null;
+    if (!m.addId) return [motionKey(area, m.target.index), motion && { type: 'motion', area, kind: 'instance', index: m.target.index, motion }];
+    const key = addKey(area, ADD_KIND[m.kind]!, m.addId), before = edits[key] as AddSceneryEdit | AddVolumeEdit | undefined;
+    if (!before) return null;
+    const { motion: _, ...rest } = before;
+    return [key, motion && motion.how !== 'still' ? { ...rest, motion } : rest as AddSceneryEdit];
   };
   /** What is being dragged, and what it was before. */
   let drag: { label: string; key: string; before: LevelEdit | undefined } | null = null;
@@ -741,18 +782,18 @@ export const useEditor = create<EditorState>((set, get) => {
       if (spawned && objectCount(get()) >= game.maxObjectsPerArea) return refuse(`A room can have at most ${game.maxObjectsPerArea} active objects. Delete one to make space.`);
       return add('Add object', { type: 'add', area, kind: 'object', id: newId(), objectType, pos, ...(from === undefined || (from === area && !landIn(get().edits, area)) ? {} : { from }) });
     },
-    addBox(surface, pos, size = [256, 256, 256]) {
+    addBox(surface, pos, size = [256, 256, 256], motion) {
       const area = get().areaId;
-      return area !== null && add('Add collision box', { type: 'add', area, kind: 'volume', id: newId(), pos, size, surface });
+      return area !== null && add('Add collision box', { type: 'add', area, kind: 'volume', id: newId(), pos, size, surface, ...(motion ? { motion } : {}) });
     },
-    addScenery(template, pos, turn, solid, from) {
+    addScenery(template, pos, turn, solid, from, motion) {
       const area = get().areaId;
       if (area === null) return false;
       // On new land, the room's own pieces come from the original room like those of any other.
       const own = from === undefined || (from === area && !landIn(get().edits, area));
       const t = own ? get().scene?.markers.find((m) => m.kind === 'geometry' && m.target.index === template) : get().assets[from]?.pieces.find((p) => p.index === template);
       get().loadPiece(template, from);
-      return add('Add scenery', { type: 'add', area, kind: 'scenery', id: newId(), template, ...(own ? {} : { from }), pos, collision: solid ?? !!t?.solid, ...(turn ? { turn } : {}) });
+      return add('Add scenery', { type: 'add', area, kind: 'scenery', id: newId(), template, ...(own ? {} : { from }), pos, collision: solid ?? !!t?.solid, ...(turn ? { turn } : {}), ...(motion ?? (motion === undefined && (t?.own ?? t?.motion)) ? { motion: motion ?? t!.own ?? t!.motion! } : {}) });
     },
     addHint(pos, info) {
       const { areaId: area, game } = get();
@@ -789,6 +830,31 @@ export const useEditor = create<EditorState>((set, get) => {
       const clamped = size?.map((n) => Math.max(16, Math.min(16384, Math.round(n)))) as Vec3 | undefined;
       change(label, key, { ...before, ...(clamped ? { size: clamped } : {}), ...(surface ? { surface } : {}) });
     },
+    setMotion(m, motion, label = 'Change movement') {
+      const c = withMotion(m, motion);
+      if (c) change(label, ...c);
+    },
+    shareCircle(m, count) {
+      const { areaId: area, edits } = get(), own = m.motion;
+      const e = m.addId && area !== null ? edits[addKey(area, ADD_KIND[m.kind]!, m.addId)] as AddSceneryEdit | AddVolumeEdit : undefined;
+      if (!e || area === null || own?.how !== 'circle') return;
+      const copies = Array.from({ length: count - 1 }, (_, k): [string, LevelEdit] => {
+        const off = onCircle(own, (k + 1) / count), copy = { ...e, id: newId(), pos: e.pos.map((c, i) => c + off[i]) as Vec3, motion: { ...own, centre: own.centre.map((c, i) => c - off[i]) as Vec3 } };
+        return [keyOf(copy), byHand(copy)];
+      });
+      get().run({ label: `Put ${count} on the circle`, area, apply: () => writeAll(copies), revert: () => writeAll(copies.map(([key]) => [key, undefined])) });
+    },
+    dragStop(m, stop, to) {
+      const own = m.motion, from = get().markerPos(m), at = to.map((c, k) => c - from[k]) as Vec3;
+      if (own?.how === 'circle' && stop === null) {
+        const centre: Vec3 = own.plane === 'flat' ? [at[0], 0, at[2]] : own.plane === 'x' ? [at[0], at[1], 0] : [0, at[1], at[2]];
+        const c = withMotion(m, { ...own, centre });
+        if (c?.[1]) showDrag('Change movement', c[0], c[1]);
+      } else if (own?.how === 'path' && stop !== null) {
+        const c = withMotion(m, { ...own, stops: own.stops.map((s, k) => (k === stop ? at : s)) });
+        if (c?.[1]) showDrag('Change movement', c[0], c[1]);
+      }
+    },
     setMonkeyText(m, field, text) {
       const { game } = get();
       const max = field === 'name' ? game?.monkeyNameMax ?? 11 : game?.monkeyDescMax ?? 29;
@@ -803,7 +869,11 @@ export const useEditor = create<EditorState>((set, get) => {
       const area = get().areaId;
       const key = area === null ? '' : addKey(area, 'scenery', id);
       const before = get().edits[key] as AddSceneryEdit | undefined;
-      if (before) change(on ? 'Make scenery solid' : 'Make scenery walk-through', key, { ...before, collision: on });
+      if (!before) return;
+      // Nobody can step on, or push, what is not solid.
+      const { motion, ...rest } = before, steps = !on && motion && 'start' in motion && motion.start === 'step';
+      const moves = !motion || (!on && motion.how === 'push') ? {} : { motion: steps ? { ...motion, start: 'near' as const, near: motion.near ?? DEFAULT_NEAR } : motion };
+      change(on ? 'Make scenery solid' : 'Make scenery walk-through', key, { ...rest, collision: on, ...moves });
     },
     turnSelection() {
       const m = selected();
@@ -1053,10 +1123,10 @@ export const useEditor = create<EditorState>((set, get) => {
       if (m.kind === 'volume') {
         const size = m.size ?? [256, 256, 256];
         // Beside its long side, so that the copy of a long wall is still in view.
-        get().addBox(m.surface ?? 'solid', size[0] <= size[2] ? [p[0] + size[0] * 2, p[1], p[2]] : [p[0], p[1], p[2] - size[2] * 2], size);
+        get().addBox(m.surface ?? 'solid', size[0] <= size[2] ? [p[0] + size[0] * 2, p[1], p[2]] : [p[0], p[1], p[2] - size[2] * 2], size, m.own ?? m.motion);
       } else if (m.kind === 'geometry') {
         if (m.sky) return 'The sky backdrop cannot be copied.';
-        get().addScenery(m.template ?? m.target.index, beside, (own as AddSceneryEdit | undefined)?.turn, m.solid, m.from);
+        get().addScenery(m.template ?? m.target.index, beside, (own as AddSceneryEdit | undefined)?.turn, m.solid, m.from, m.own ?? (m.motion && m.motion.how !== 'still' ? m.motion : null));
       } else if (m.kind === 'hint') get().addHint([p[0] + Math.max(gridSize, 512), p[1], p[2]], m.hint);
       else if (m.kind === 'object' && m.objectType !== undefined) get().addObject(m.objectType, beside, m.from);
       else if (m.kind === 'item' && m.itemType !== undefined) get().addItem(m.itemType, beside);

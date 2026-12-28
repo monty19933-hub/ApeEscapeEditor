@@ -206,7 +206,38 @@ Under **Sky & Ground**, **Colours** gives the room you are in the colours of ano
 
 ![The Time Station, before and after](images/17-colours.jpg)
 
-## 18. Build and play
+## 18. Let things move
+
+![A ferry: the purple ball is where it goes, the see-through platform shows the movement](images/18-moving-path.jpg)
+
+**Take one that moves already.** Under **Platforms & Scenery**, the pieces under **Moving** go on moving in your level exactly as they do in their own.
+
+**Or let any piece move.** Click a piece you added, or a collision box, and choose under **Movement** on the right:
+
+| Movement | What it does |
+|---|---|
+| **Moves along a path** | A lift or a ferry. Drag the purple ball to where it should go, and the green arrow above it for up and down. **Add a place** makes a longer way |
+| **Moves in a circle** | Flat like a carousel, or standing like a wheel. Drag the white ball, the middle. **+1 +2 +3** puts copies on the same circle |
+| **Falls** | Shakes when Spike steps on it, then falls. It can come back when he is far away |
+| **Can be pushed** | Spike pushes it by walking against it. It stops at walls and falls over edges |
+
+A see-through picture shows the movement, as fast as in the game. **Starts** decides what sets it going: by itself, when Spike steps on it, or when he comes near. **Speed** and **Waits** set the pace.
+
+![A wheel of four platforms: one, and three copies](images/18-moving-wheel.jpg)
+
+Built and played ([film](https://github.com/monty19933-hub/ApeEscapeEditor/releases/download/v1.4/moving-platforms.mp4), 40 seconds):
+
+![Lift, ferry, falling platforms, wheel and a block to push, in the game](images/game-moving.jpg)
+
+What to know:
+
+- The platforms of the original levels can be changed the same way. **Original movement** brings the game's own back.
+- **Falls** and **Can be pushed** are only offered for things that can do it: those whose collision is a single box.
+- A platform that starts when Spike steps on it finishes its round and waits at its start again once he is off.
+- Spike cannot pull a block. Where it could end up in a corner, leave another way.
+- Pieces of an original level that have no collision of their own cannot be set moving, but copies of them can.
+
+## 19. Build and play
 
 Click **Build & Play** to try the level in your emulator, or **Build** to only make the game file. If something cannot work, the editor tells you before building.
 
@@ -218,4 +249,4 @@ Click **Build & Play** to try the level in your emulator, or **Build** to only m
 
 **What was not tested:** leaving a room with new robots and coming back to it, and saving the game after clearing the level.
 
-**How this recording was made:** `apps/editor/tools/record-tutorial.cjs` works the real editor with mouse and keyboard; repeated steps run faster in the film. `research/film.py` films the built level in the emulator, in two parts (`climb` and `catch`). It uses a test player: Spike is placed next to the monkeys and the cookie robot, while the walking, jumps, swings and catches are the game's own. To record again, run `npm -w @aee/editor run build`, then `npm -w @aee/editor run record:tutorial`; that builds the level again as well. `apps/editor/tools/join-films.sh` puts the parts together. A project you have changed yourself is not overwritten.
+**How this recording was made:** `apps/editor/tools/record-tutorial.cjs` works the real editor with mouse and keyboard; repeated steps run faster in the film. `research/film.py` films the built level in the emulator, in two parts (`climb` and `catch`). It uses a test player: Spike is placed next to the monkeys and the cookie robot, while the walking, jumps, swings and catches are the game's own. The film of chapter 18 is its part `ride`. To record again, run `npm -w @aee/editor run build`, then `npm -w @aee/editor run record:tutorial`; that builds the level again as well. `apps/editor/tools/join-films.sh` puts the parts together. A project you have changed yourself is not overwritten.

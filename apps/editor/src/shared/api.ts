@@ -1,4 +1,6 @@
 /** Types shared by the main process, preload bridge and renderer. */
+import type { Motion, OwnMotion } from '@aee/core/src/game/motion';
+export type { Motion, OwnMotion };
 
 export interface GameInfo {
   cuePath: string;
@@ -119,6 +121,17 @@ export interface AddVolumeEdit {
   pos: Vec3;
   size: Vec3;
   surface: SurfaceName;
+  /** How it moves by itself. */
+  motion?: Motion;
+}
+
+/** Let an original scenery piece with collision of its own move in another way, or stand still. */
+export interface MotionEdit {
+  type: 'motion';
+  area: number;
+  kind: 'instance';
+  index: number;
+  motion: Motion;
 }
 
 /** Room-wide ground changes (Create Fresh Level). */
@@ -155,10 +168,22 @@ export interface LookEdit {
 /** The colours of a style of land, as CSS colours. */
 export interface StyleColours { id: string; name: string; ground: string; second: string; wall: string; rock: string; sky?: string }
 
+/** What a scenery piece does by itself in the original game, and what else it could do. */
+export interface PieceMoves {
+  /** In the editor's words. */
+  motion?: Motion;
+  /** What it really does, where the words tell only the average speed and rest, or there are none. */
+  own?: OwnMotion;
+  /** It moves in a way the editor has no words for. `locked`: with the level's own program, so it is left alone. */
+  moves?: 'own' | 'locked';
+  canFall?: boolean;
+  canPush?: boolean;
+}
+
 /** What can be taken from a room into another one. */
 export interface RoomAssets {
   /** Scenery that can travel (instance numbers), and whether it has a collision shape of its own. */
-  pieces: { index: number; solid: boolean }[];
+  pieces: ({ index: number; solid: boolean } & PieceMoves)[];
   /** Kinds of objects, with the place and route of the first one of each. */
   objects: { type: number; pos: Vec3; route?: Vec3[] }[];
   /** The room has a sky of its own. */
@@ -220,6 +245,8 @@ export interface AddSceneryEdit {
   pos: Vec3;
   turn?: number;
   collision: boolean;
+  /** How it moves by itself. */
+  motion?: Motion;
 }
 
 export type HintSpeaker = 'professor' | 'natalie' | 'none';
@@ -301,7 +328,7 @@ export interface LandEdit {
 }
 
 /** `mix`: made by the randomizer from this code, `made`: part of a random level with this code; both only until it is changed by hand. */
-export type LevelEdit = (PositionEdit | AddItemEdit | AddMonkeyEdit | AddObjectEdit | AddSceneryEdit | AddVolumeEdit | AddHintEdit | HintEdit | MonkeyEdit | RemoveEdit | StageEdit | OrderEdit | TerrainEdit | LookEdit | LandEdit) & { mix?: string; made?: string };
+export type LevelEdit = (PositionEdit | AddItemEdit | AddMonkeyEdit | AddObjectEdit | AddSceneryEdit | AddVolumeEdit | AddHintEdit | HintEdit | MonkeyEdit | MotionEdit | RemoveEdit | StageEdit | OrderEdit | TerrainEdit | LookEdit | LandEdit) & { mix?: string; made?: string };
 
 /** What the randomizer made of some rooms. */
 export interface MixResult {
@@ -389,7 +416,7 @@ export interface BuildOutcome {
   cancelled?: boolean;
 }
 
-export interface SceneMarker {
+export interface SceneMarker extends PieceMoves {
   id: string;
   kind: MarkerKind;
   /** What a position edit of this marker changes in the level data. */
