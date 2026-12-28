@@ -149,8 +149,11 @@ def hop(e, x, z, double=False):
         a = math.atan2(dx, dz) - g.view_yaw(e)
         g.set_left_stick_vec(e, 0.75 * math.sin(a), 0.75 * math.cos(a))
         e.wait_frames(3)
+    # The game takes no jump in the moment the stick moves (seen 2026-12-27): first the button alone.
+    e.set_buttons(emu.BUTTONS['R1'])
+    e.wait_frames(4)
     for k in range(11):
-        e.set_buttons(emu.BUTTONS['R1'] if k < 4 or (double and 5 <= k < 8) else 0)
+        e.set_buttons(emu.BUTTONS['R1'] if k < 3 or (double and 5 <= k < 8) else 0)
         p = g.player_pos(e)
         dx, dz = x - p[0], z - p[2]
         far = math.hypot(dx, dz)

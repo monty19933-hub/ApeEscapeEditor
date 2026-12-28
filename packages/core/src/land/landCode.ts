@@ -17,7 +17,7 @@ export type LandLevel = (typeof LAND_LEVELS)[number];
 export interface LandWish { seed: number; shape: LandShape; world: LandWorld; size: LandSize; level: LandLevel }
 
 /**
- * Versions from 3 on lie above all mix codes of version 1, so that neither is taken for the other.
+ * Versions 3 to 8 lie between the two versions of mix codes (mixCode.ts), so that neither is taken for the other.
  * 3: land that could have places nobody gets out of. 4: none of those.
  */
 const VERSION = 4, FIRST = 3, SEEDS = 1 << 20, SHAPES = 12, WORLDS = 22;

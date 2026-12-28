@@ -1,7 +1,7 @@
 {
   "name": "ape-escape-editor",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Visual level editor for Ape Escape (PS1, USA)",
   "workspaces": [
     "packages/*",

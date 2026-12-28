@@ -3,17 +3,25 @@ import * as THREE from 'three';
 import type { AreaScene, SceneBatch } from '@shared/api';
 import { batchGeometry } from './space';
 
+/** The four ways the PS1 mixes a half-transparent polygon with what is behind it. */
+const GLASS: Record<NonNullable<SceneBatch['blend']>, THREE.MeshBasicMaterialParameters> = {
+  0: { opacity: 0.5 },
+  1: { blending: THREE.AdditiveBlending },
+  2: { blending: THREE.CustomBlending, blendEquation: THREE.ReverseSubtractEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendEquationAlpha: THREE.AddEquation, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor },
+  3: { blending: THREE.AdditiveBlending, opacity: 0.25 },
+};
+
 /** Unlit, like the PS1: texel × vertex colour (colours are pre-scaled by 1/128). */
-export function batchMaterial(batch: Pick<SceneBatch, 'texture' | 'textureSize' | 'semi' | 'normals'>): THREE.MeshBasicMaterial | THREE.MeshMatcapMaterial {
-  const glass = batch.semi ? { transparent: true, depthWrite: false } : {};
-  if (!batch.texture) return new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, ...glass, opacity: batch.semi ? 0.5 : 1 });
+export function batchMaterial(batch: Pick<SceneBatch, 'texture' | 'textureSize' | 'blend' | 'normals'>): THREE.MeshBasicMaterial | THREE.MeshMatcapMaterial {
+  const glass: THREE.MeshBasicMaterialParameters = batch.blend === undefined ? {} : { transparent: true, depthWrite: false, ...GLASS[batch.blend] };
+  if (!batch.texture) return new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, ...glass });
   const [width, height] = batch.textureSize ?? [256, 256];
   const tex = new THREE.DataTexture(batch.texture, width, height, THREE.RGBAFormat);
   tex.magFilter = THREE.NearestFilter;
   tex.minFilter = THREE.NearestFilter;
   tex.needsUpdate = true;
   if (batch.normals) return new THREE.MeshMatcapMaterial({ matcap: tex, side: THREE.DoubleSide });
-  return new THREE.MeshBasicMaterial({ map: tex, vertexColors: true, side: THREE.DoubleSide, alphaTest: batch.semi ? 0.1 : 0.5, ...glass });
+  return new THREE.MeshBasicMaterial({ map: tex, vertexColors: true, side: THREE.DoubleSide, alphaTest: 0.5 * (glass.opacity ?? 1), ...glass });
 }
 
 /** Frees a material of batchMaterial and its picture. */

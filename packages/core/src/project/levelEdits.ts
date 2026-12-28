@@ -4,7 +4,7 @@
  * confirmed (docs/re/level-format.md) are editable here; every edit kind must be
  * verified in the emulator before the UI exposes it as finished.
  */
-import { turnShape } from '../formats/collision.js';
+import { homeAt, turnShape } from '../formats/collision.js';
 import { encodeGameText } from '../formats/gameText.js';
 import { HintPage, HintTexts } from '../formats/hintText.js';
 import { Exit, HINT_RECORD_TYPE, isSkyType, Level, parseLevel, TURNED_RENDER_TYPE, Terrain, Vec3, rotate, turnedPoint } from '../formats/level.js';
@@ -15,7 +15,7 @@ import { StageEdit } from '../game/stageTable.js';
 import { type LandEdit, type Landed, landLevel } from '../land/build.js';
 import { fillOtherPlaces } from '../land/paths.js';
 import { copyBehaviour, isSpawnedType, objectType } from '../game/objectTypes.js';
-import { AssetRoom, GroundLook, ImportedObject, Imports, TextureUse, LIBRARY_REACH, checkLibraryReach, groundLooks, modelExtent, skyPieces } from './importAssets.js';
+import { AssetRoom, GroundLook, ImportedObject, Imports, TextureUse, LIBRARY_REACH, groundLooks, modelExtent, skyPieces } from './importAssets.js';
 import { recoloured } from './repaint.js';
 
 export type EditTargetKind = 'item' | 'object' | 'start' | 'exit' | 'instance' | 'monkeyNode' | 'volume';
@@ -309,6 +309,8 @@ export interface CompileContext {
   pack?: Uint8Array;
   /** Other rooms that load the same pack. */
   sharers?: Level[];
+  /** Do not move anything to make place for models from other levels. */
+  keepPlaces?: boolean;
   /** New land that was already worked out, by its edit as text: it takes a moment. */
   lands?: { get(key: string): Landed | undefined; set(key: string, made: Landed): unknown };
 }
@@ -378,13 +380,40 @@ export function compileLevel(original: Uint8Array, level: Level, edits: LevelEdi
 }
 const NOWHERE = -1;
 
+/**
+ * In a full room the space behind the level data is too far away for new models. Then everything
+ * behind the scenery moves back by just as much as they need, and they take the place next to it.
+ */
 function compileOn(original: Uint8Array, level: Level, edits: LevelEdit[], ctx: CompileContext, on?: OnLand): CompiledLevel {
+  const { space, ...done } = compileIn(original, level, edits, ctx, on);
+  if (!space?.far) return done;
+  if (on || ctx.keepPlaces) throw tooFull();
+  const opened = openBehindScenery(original, level, space.behind);
+  const { space: rest, ...again } = compileIn(opened.bytes, parseLevel(opened.bytes), edits, ctx, undefined, opened.gap);
+  if (rest!.far) throw tooFull();
+  return again;
+}
+
+/** Move all sections behind the scenery back, which leaves a gap there (docs/re/level-format.md §9.1). */
+export function openBehindScenery(original: Uint8Array, level: Level, size: number): { bytes: Uint8Array; gap: FreeSpace } {
+  const at = (level.sections[3].offset + level.sections[3].size + 3) & ~3, end = sectionsEnd(original), by = (size + 3) & ~3;
+  if (end + by > LEVEL_MAX_BYTES) throw tooBig(end + by);
+  const bytes = new Uint8Array(Math.max(original.length, Math.ceil((end + by) / 2048) * 2048));
+  bytes.set(original.subarray(0, at));
+  bytes.set(original.subarray(at, end), at + by);
+  const v = new DataView(bytes.buffer);
+  level.sections.forEach((s, i) => { if (s.offset >= at) v.setUint32(SECTION_OFFSETS + i * 4, s.offset + by, true); });
+  return { bytes, gap: { at, size: by } };
+}
+
+function compileIn(original: Uint8Array, level: Level, edits: LevelEdit[], ctx: CompileContext, on?: OnLand, gap?: FreeSpace): CompiledLevel & { space?: FreedSpace } {
   let out: Uint8Array = original.slice();
   const tail: Tail = on?.tail ?? { end: sectionsEnd(original) };
   const v = new DataView(out.buffer, out.byteOffset, out.byteLength);
   // Ground first: individual moves (e.g. of a monkey path point) then win over it.
   for (const e of edits) if (e.type === 'terrain') applyTerrain(out, level, e);
   const imports = gatherImports(out, level, edits, ctx, on);
+  if (imports && gap) imports.space.gap = gap;
   for (const e of edits) {
     if (e.type !== 'position') continue;
     const f = positionField(level, e.kind, e.index);
@@ -398,19 +427,19 @@ function compileOn(original: Uint8Array, level: Level, edits: LevelEdit[], ctx: 
       else v.setInt32(f.offset + k * 4, Math.round(e.pos[k]), true);
     }
     if (e.kind === 'volume') {
-      // Keep the "home" copy (+0x24) in step with the position.
-      for (let k = 0; k < 3; k++) v.setInt16(f.offset + 0x24 + k * 2, checkS16(e.pos[k]), true);
+      const home = homeAt(level.collision.volumes[e.index], e.pos.map(Math.round) as Vec3);
+      for (let k = 0; k < 3; k++) v.setInt16(f.offset + 0x24 + k * 2, checkS16(home[k]), true);
     }
     if (e.kind === 'instance') {
       // Placed collision volumes name the scenery piece they belong to; move them too
-      // (position at +0x00 and the "home" copy at +0x24, docs/re/level-format.md §5.4).
+      // (position at +0x00 and the second place at +0x24, docs/re/level-format.md §5.4).
       const ins = level.instances[e.index];
       for (const vol of level.collision.volumes) {
         if (vol.instance !== e.index) continue;
+        const to = vol.pos.map((c, k) => c + Math.round(e.pos[k]) - ins.pos[k]) as Vec3, home = homeAt(vol, to);
         for (let k = 0; k < 3; k++) {
-          const nv = checkS16(vol.pos[k] + Math.round(e.pos[k]) - ins.pos[k]);
-          v.setInt16(vol.offset + k * 2, nv, true);
-          v.setInt16(vol.offset + 0x24 + k * 2, nv, true);
+          v.setInt16(vol.offset + k * 2, checkS16(to[k]), true);
+          v.setInt16(vol.offset + 0x24 + k * 2, checkS16(home[k]), true);
         }
       }
     }
@@ -481,7 +510,7 @@ function compileOn(original: Uint8Array, level: Level, edits: LevelEdit[], ctx: 
     });
     out = addRobotModels(out, level, [...kinds, ...hintAdds.map((h) => HINT_ROBOTS.indexOf(h.robot))], ctx, tail);
   }
-  return { bytes: out, end: tail.end, handlerList, ...(imports ? { pack: imports.set.newPack, textures: imports.set.use } : {}) };
+  return { bytes: out, end: tail.end, handlerList, ...(imports ? { pack: imports.set.newPack, textures: imports.set.use, space: imports.space } : {}) };
 }
 
 /** What this room takes from other rooms, with its textures already in place. */
@@ -541,7 +570,7 @@ function gatherImports(bytes: Uint8Array, level: Level, edits: LevelEdit[], ctx:
   }
   for (const e of objects) set.addObject(room(e.from), e.objectType);
   set.finish(keep);
-  return { set, room, space: on ? { ranges: [], numbers: on.numbers } : freeModels(bytes, level, goneModels) };
+  return { set, room, space: { ...(on ? { ranges: [], numbers: on.numbers } : freeModels(bytes, level, goneModels)), behind: 0 } };
 }
 
 const isBrought = (e: LevelEdit): e is (AddSceneryEdit | AddObjectEdit) & { from: number } =>
@@ -589,7 +618,15 @@ function terrainFields(bytes: Uint8Array, level: Level): { v: DataView; n: numbe
 }
 
 /** Room in the level data that models of removed scenery took, and their numbers. */
-interface FreedSpace { ranges: FreeSpace[]; numbers: number[] }
+interface FreedSpace {
+  ranges: FreeSpace[];
+  numbers: number[];
+  /** Bytes of all other new models, with their entries in the library; and whether one of them stood too far away. */
+  behind: number;
+  far?: boolean;
+  /** Place made for them behind the scenery. */
+  gap?: FreeSpace;
+}
 export interface FreeSpace { at: number; size: number }
 
 /**
@@ -597,7 +634,7 @@ export interface FreeSpace { at: number; size: number }
  * outside the map), so they all get the smallest of these models instead. Only fixed pieces:
  * the game may still turn the others through the matrix that belongs to their kind.
  */
-export function freeModels(bytes: Uint8Array, level: Level, gone: Set<number>): FreedSpace {
+export function freeModels(bytes: Uint8Array, level: Level, gone: Set<number>): Pick<FreedSpace, 'ranges' | 'numbers'> {
   const unused = [...gone].filter((m) => level.models[m].renderType === 0).map((m) => ({ m, at: level.models[m].offset, size: modelExtent(level.bytes, level.models[m].offset).size }));
   if (unused.length < 2) return { ranges: [], numbers: [] };
   const stand = unused.reduce((a, b) => (b.size < a.size ? b : a));
@@ -607,7 +644,7 @@ export function freeModels(bytes: Uint8Array, level: Level, gone: Set<number>): 
   const numbers = new Set(others.map((u) => u.m));
   for (const m of numbers) v.setUint32(library + 4 + m * 4, (stand.at - library) / 4, true);
   for (const i of level.instances) if (numbers.has(i.model)) v.setUint16(i.offset - 4, stand.m, true);
-  const ranges: FreedSpace['ranges'] = [];
+  const ranges: FreeSpace[] = [];
   for (const u of others) {
     const last = ranges[ranges.length - 1];
     if (last && last.at + last.size === u.at) last.size += u.size;
@@ -641,13 +678,23 @@ function placeModel(bytes: Uint8Array, level: Level, model: Uint8Array, tail: Ta
   if (tail.free && space.numbers.length) {
     // New land: all the room its scenery took is free, and so are its numbers.
     const placed = appendData(bytes, tail, model, library, library + LIBRARY_REACH), number = space.numbers.pop()!;
-    checkLibraryReach(library, placed.offset);
+    if (placed.offset - library > LIBRARY_REACH) space.far = true;
     new DataView(placed.bytes.buffer, placed.bytes.byteOffset, placed.bytes.byteLength).setUint32(library + 4 + number * 4, (placed.offset - library) / 4, true);
     return { bytes: placed.bytes, number };
   }
+  if (space.gap) {
+    const { gap } = space, at = gap.at, size = 4 + ((model.length + 3) & ~3);
+    if (size > gap.size) throw new Error('The place made for new models is too small.');
+    if (at + 4 - library > LIBRARY_REACH) space.far = true;
+    new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).setUint32(at, (at + 4 - library) / 4, true);
+    bytes.set(model, at + 4);
+    space.gap = { at: at + size, size: gap.size - size };
+    return { bytes, number: (at - library - 4) / 4 };
+  }
   const entry = appendData(bytes, tail, new Uint8Array(4), library + 4);
   const placed = appendData(entry.bytes, tail, model, library, library + LIBRARY_REACH);
-  checkLibraryReach(library, placed.offset);
+  space.behind += 4 + ((model.length + 3) & ~3);
+  if (placed.offset - library > LIBRARY_REACH) space.far = true;
   new DataView(placed.bytes.buffer, placed.bytes.byteOffset, placed.bytes.byteLength).setUint32(entry.offset, (placed.offset - library) / 4, true);
   return { bytes: placed.bytes, number: (entry.offset - library - 4) / 4 };
 }
@@ -1148,6 +1195,11 @@ export interface Tail {
   free?: FreeSpace[];
 }
 
+const tooFull = () =>
+  new Error('This room is too full for more models from other levels. Remove some of its own scenery first, or start with “Create fresh level”.');
+const tooBig = (need: number) =>
+  new Error(`This room is too big: it needs ${Math.ceil(need / 1024)} KB, and the game has room for ${LEVEL_MAX_BYTES / 1024} KB. Remove some of the scenery, boxes or hint robots you added.`);
+
 /** End of the last non-empty section, from the tables in `bytes`. */
 export function sectionsEnd(bytes: Uint8Array): number {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -1179,9 +1231,7 @@ export function appendData(bytes: Uint8Array, tail: Tail, data: Uint8Array, min 
   }
   const offset = (tail.end + 3) & ~3;
   const need = offset + data.length;
-  if (need > LEVEL_MAX_BYTES) {
-    throw new Error(`This room is too big: it needs ${Math.ceil(need / 1024)} KB, and the game has room for ${LEVEL_MAX_BYTES / 1024} KB. Remove some of the scenery, boxes or hint robots you added.`);
-  }
+  if (need > LEVEL_MAX_BYTES) throw tooBig(need);
   let out = bytes;
   if (need > out.length) {
     out = new Uint8Array(Math.ceil(need / 2048) * 2048);
@@ -1192,6 +1242,8 @@ export function appendData(bytes: Uint8Array, tail: Tail, data: Uint8Array, min 
   return { bytes: out, offset };
 }
 
+/** A volume with this shape has no collision; it only tells the room's program where something goes to and fro. */
+const MARK_ONLY = 0x52;
 const INSTANCE = 12;
 const VOLUME = 56;
 
@@ -1274,7 +1326,7 @@ function turnedVolume(level: Level, a: AddSceneryEdit, vol: Level['collision']['
   // Offset from the template piece, rotated with the extra turn (same rule as instances).
   const d: Vec3 = [vol.pos[0] - t.pos[0], vol.pos[1] - t.pos[1], vol.pos[2] - t.pos[2]];
   const rd = [d, [d[2], d[1], -d[0]], [-d[0], d[1], -d[2]], [-d[2], d[1], d[0]]][turn];
-  const pos = [a.pos[0] + rd[0], a.pos[1] + rd[1], a.pos[2] + rd[2]].map(checkS16);
+  const pos = [a.pos[0] + rd[0], a.pos[1] + rd[1], a.pos[2] + rd[2]].map(checkS16) as Vec3, home = homeAt(vol, pos, turn);
   if (turn & 1) {
     // Swap the x/z half extents.
     const p0 = rv.getInt16(6, true);
@@ -1283,12 +1335,12 @@ function turnedVolume(level: Level, a: AddSceneryEdit, vol: Level['collision']['
   }
   if (turn) {
     const turned = turnShape(vol.shape, turn);
-    if (!turned) throw new Error(`Scenery piece ${a.template + 1} has curved walls, which cannot be turned yet. Turn the copy back, or use another piece.`);
+    if (!turned) throw new Error(`Scenery piece ${a.template + 1} has a ledge to hang on to, which cannot be turned. Turn the copy back, or use another piece.`);
     rv.setUint16(0x10, (rv.getUint16(0x10, true) & 0xf000) | (turned.rot << 10) | turned.shape, true);
   }
   for (let i = 0; i < 3; i++) {
     rv.setInt16(i * 2, pos[i], true);
-    rv.setInt16(0x24 + i * 2, pos[i], true);
+    rv.setInt16(0x24 + i * 2, checkS16(home[i]), true);
   }
   rv.setInt16(0x0e, index, true);
   return r;
@@ -1299,7 +1351,7 @@ function turnedVolume(level: Level, a: AddSceneryEdit, vol: Level['collision']['
  * are numbers in that room's own lists and would point at something else here.
  */
 function broughtVolumes(level: Level, a: AddSceneryEdit, index: number): Uint8Array[] {
-  const own = level.collision.volumes.filter((v) => v.instance === a.template && v.kind !== 9 && !(v.flags & 0x8000));
+  const own = level.collision.volumes.filter((v) => v.instance === a.template && v.kind !== 9 && !(v.flags & 0x8000) && v.shape !== MARK_ONLY);
   if (!own.length) return [pieceBox(level, a.template, (a.turn ?? 0) & 3, a.pos)];
   return own.map((vol) => {
     const r = turnedVolume(level, a, vol, index);

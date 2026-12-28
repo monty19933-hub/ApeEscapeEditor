@@ -83,8 +83,8 @@ export interface SceneBatch {
   /** RGBA picture for textured batches, 256 × 256 unless `textureSize` says otherwise. */
   texture?: Uint8Array;
   textureSize?: [number, number];
-  /** Half transparent; with a picture, where that is half transparent. */
-  semi?: boolean;
+  /** Half transparent: mixed half and half with what is behind it, added to it, taken away from it, or a quarter added (core's Blend). */
+  blend?: 0 | 1 | 2 | 3;
   sky: boolean;
 }
 
@@ -102,7 +102,7 @@ export interface MonkeyState { clothes: MonkeyClothes; gear: MonkeyGear[]; tempe
 /** The model of a room's monkey, by its number in the room; dressed differently: `monkey0/red/gun+missiles`. */
 export type MonkeyModelId = `monkey${number}` | `monkey${number}/${MonkeyClothes}/${string}`;
 /** What a model shows: an object type, a monkey, a type of pickup or a kind of hint robot. */
-export type ModelId = number | MonkeyModelId | `pickup${number}` | `robot-${HintRobotKind}`;
+export type ModelId = number | 'spike' | MonkeyModelId | `pickup${number}` | `robot-${HintRobotKind}`;
 
 export type MarkerKind = 'start' | 'exit' | 'item' | 'object' | 'monkey' | 'geometry' | 'volume' | 'hint';
 
@@ -417,14 +417,16 @@ export interface SceneMarker {
   sky?: boolean;
   /** Monkey index (spawn row) for monkey markers of the original level. */
   monkeyRow?: number;
-  /** Monkeys: the model that shows them. */
-  look?: MonkeyModelId;
+  /** Monkeys and player starts: the model that shows them. */
+  look?: MonkeyModelId | 'spike';
   /** Monkeys: what they wear and carry, and their temper. The runners in the stadium have only one look. */
   dress?: MonkeyState;
   /** Monkeys: name and description, where the game has them. */
   text?: { name: string; description: string };
-  /** Monkeys with several places to start: the game picks one, this is not the first. */
+  /** Monkeys with several places to start: the game picks one, this is not the first. Player starts: not where one begins. */
   alternative?: boolean;
+  /** Exits one touches: half the size of the box one has to be in, around its place. A ball has one number. */
+  reach?: Vec3 | [number];
   label: string;
   pos: Vec3;
   /** Extra friendly properties for the inspector. */

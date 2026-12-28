@@ -440,10 +440,10 @@ export class Vram {
   /**
    * Decode a 256x256 texture page window to RGBA using a CLUT.
    * tpage: x=(tp&15)*64, y=((tp>>4)&1)*256, depth=(tp>>7)&3. clut: x=(c&63)*16, y=c>>6.
-   * Colour 0x0000 is transparent (alpha 0), as on the PS1 GPU. On half-transparent polygons
-   * (`semi`) the colours with the top bit set let half of what is behind them through.
+   * Colour 0x0000 is transparent (alpha 0), as on the PS1 GPU. On half-transparent polygons only
+   * the colours with the top bit set are glass: `part` gives just those, or just the solid rest.
    */
-  decodePage(tpage: number, clut: number, semi = false): Uint8Array {
+  decodePage(tpage: number, clut: number, part?: 'glass' | 'solid'): Uint8Array {
     const px = (tpage & 15) * 64, py = ((tpage >> 4) & 1) * 256, depth = (tpage >> 7) & 3;
     const cx = (clut & 63) * 16, cy = (clut >> 6) & 511;
     const out = new Uint8Array(256 * 256 * 4);
@@ -466,7 +466,7 @@ export class Vram {
         out[o] = r | (r >> 5);
         out[o + 1] = g | (g >> 5);
         out[o + 2] = b | (b >> 5);
-        out[o + 3] = c === 0 ? 0 : semi && c & 0x8000 ? 128 : 255;
+        out[o + 3] = c === 0 || (part && (part === 'glass') !== c >= 0x8000) ? 0 : 255;
       }
     }
     return out;

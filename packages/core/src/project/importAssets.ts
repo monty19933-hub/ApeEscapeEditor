@@ -618,11 +618,6 @@ function clutSpot(map: Uint8Array, w: number, thinOnly: boolean): Rect | undefin
   return thinOnly && run > 8 ? undefined : best;
 }
 
-/** Whether a new model placed at `offset` can still be reached from the room's library. */
-export function checkLibraryReach(library: number, offset: number): void {
-  if (offset - library > LIBRARY_REACH) throw new Error('This room is too full to bring models from other levels. Remove some of its own scenery first, or start with “Create fresh level”.');
-}
-
 /** Sky pieces of a room (instance numbers). */
 export const skyPieces = (level: Level): number[] => level.instances.filter((i) => isSkyType(level.models[i.model]?.renderType)).map((i) => i.index);
 

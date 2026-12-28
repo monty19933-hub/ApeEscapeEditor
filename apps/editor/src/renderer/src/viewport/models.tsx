@@ -55,17 +55,19 @@ interface ModelProps {
   ghost?: boolean;
   /** Something that is there only sometimes: see-through, but can be used like the rest. */
   faded?: boolean;
+  /** Something else stands in the same place, and the mouse is for that. */
+  aside?: boolean;
   selected?: boolean;
   role?: MouseRole;
   onClick?: (e: ThreeEvent<MouseEvent>) => void;
 }
 
-export function ObjectModel({ model, at, up = 0, facing = 0, ghost, faded, selected, role, onClick }: ModelProps) {
+export function ObjectModel({ model, at, up = 0, facing = 0, ghost, faded, aside, selected, role, onClick }: ModelProps) {
   const parts = useMemo(() => model.map((b) => {
     const material = batchMaterial(b);
-    const opacity = ghost ? 0.7 : faded ? 0.4 : 1;
+    const share = ghost ? 0.7 : faded ? 0.4 : 1;
     // The holes in a picture are what lies below alphaTest after the opacity is applied.
-    if (opacity < 1) Object.assign(material, { transparent: true, opacity, alphaTest: material.alphaTest * opacity });
+    if (share < 1) Object.assign(material, { transparent: true, opacity: material.opacity * share, alphaTest: material.alphaTest * share });
     return { key: b.key, geometry: batchGeometry(b), material };
   }), [model, ghost, faded]);
   useEffect(() => () => parts.forEach(({ geometry, material }) => { geometry.dispose(); dropMaterial(material); }), [parts]);
@@ -81,7 +83,7 @@ export function ObjectModel({ model, at, up = 0, facing = 0, ghost, faded, selec
       {/* Models look along -Z; the game turns that to where they face. */}
       <group ref={turned} rotation={facing === 'viewer' ? undefined : [0, (facing + 180) * Math.PI / 180, 0]}>
         {parts.map((p) => (
-          <mesh key={p.key} geometry={p.geometry} material={p.material} userData={role ?? {}} raycast={ghost ? () => null : THREE.Mesh.prototype.raycast} onClick={onClick} />
+          <mesh key={p.key} geometry={p.geometry} material={p.material} userData={aside ? {} : role ?? {}} raycast={ghost || aside ? () => null : THREE.Mesh.prototype.raycast} onClick={onClick} />
         ))}
         {selected && parts.map((p) => (
           <mesh key={`${p.key}:selected`} geometry={p.geometry} raycast={() => null} renderOrder={5}>
@@ -89,7 +91,7 @@ export function ObjectModel({ model, at, up = 0, facing = 0, ghost, faded, selec
           </mesh>
         ))}
         {/* Small and thin things are as easy to hit as a marker. */}
-        {!ghost && (
+        {!ghost && !aside && (
           <mesh position={middle} userData={role ?? {}} onClick={onClick}>
             <sphereGeometry args={[0.5 / WORLD_SCALE, 8, 6]} />
             <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />

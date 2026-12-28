@@ -460,7 +460,9 @@ def coll_surface(shape, p, lx, lz):
 
 
 COLL_RING = {0x36: None, 0x44: None, 0x4E: (0, -1), 0x4F: (-1, 0), 0x50: (0, 1), 0x51: (1, 0)}   # block C class 3
-COLL_NOT_MESHED = set(range(0x46, 0x4A)) | {0x52, 0x53, 0x54}   # curved ramps / half-pipes (block C class 3)
+# Curved ramps, tubes and marks (block C class 3). Understood since 2026-12-27, but only drawn by the editor's
+# own decoder: packages/core/src/formats/collision.ts, docs/re/level-format.md §5.4a.
+COLL_NOT_MESHED = set(range(0x46, 0x4A)) | {0x52, 0x53, 0x54}
 
 
 def _ring_surface(shape, p, lx, lz):

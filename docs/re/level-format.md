@@ -38,13 +38,20 @@ Sections can be followed by zero padding, so `terrain_end != model_lib` in areas
 |---|---|---|
 | +0x00 | x, y, z | player position. Entry index = `G+0x12A` (2nd arg of `0x80031B60`). Y is recomputed from the ground by `0x80043400` |
 | +0x0C | 3 × i32 | low halves go to `G+0x258..0x25C`, the camera's position (C) |
-| +0x18 | 3 × i32 | facing vector, 4096 = 1.0 (e.g. `(0,0,4096)`). Passed to `0x800301E0`. **H** that it is a direction |
+| +0x18 | 3 × i32 | facing vector, 4096 = 1.0 (e.g. `(0,0,4096)`). Passed to `0x800301E0`. It is the direction Spike looks on arrival (C: agrees with the picture of the running game); the editor shows it |
 
 Area 3, entry 0: pos `(3840,-1536,-7296)`.
 
 ## 3. Exits / triggers (`0x240`) — C layout, semantics confirmed by data
 
 `u32 n`, then n × 0x28 bytes of i32: `type` (0 = sphere, 1 and 2 = box, 3 = started by a script, not by position; type 2 takes a separate path when `G+0x120 == 0x11`), `x,y,z`, `w4` (1536/2048), `half_x,half_y,half_z`, **`to_area`**, **`to_start`**.
+**The check, `0x80010D80`** — C (code; moving an exit is proven in-game). It is called in two ways:
+
+* With 0: is Spike's distance to the exit's centre smaller than `w4`? Then the next room is loaded ahead.
+* With 1: does he leave? Type 0: distance < `half_x`. Types 1, 2 (and 4): |x − px| < `half_x`, |y − py| < `half_y`, |z − pz| < `half_z`; the box is centred on the position. Type 3 never answers to a touch.
+
+The editor draws the ball or box in this size.
+
 Cross-check: area 3 exit → (4, 0). Area 4's start 0 lies next to its exit back to (3, 2), and area 3's start 2 lies next to the original exit.
 
 ## 4. Geometry block (section 3, "s4")
@@ -96,6 +103,8 @@ The drawer works on blocks of 2 × 2 cells and finds their middles right only if
 | +0x14 | u16 | polygon stream, word offset | C |
 | +0x16 | u16 | unknown | – |
 | +0x18 | n × u32 | colours (RGB + pad) | C |
+
+**Half-transparent polygons** — C (bits), G (picture). Bit 1 of the GPU code makes a polygon half transparent, bits 5–6 of its texture page say how: 0 = half and half (about 1,800 polygons in the rooms), 1 = added (about 8,400: water, light, ice), 2 = subtracted (20 in room 0x01, and 96 in the sky of 0x02), 3 = a quarter added (384, all in room 0x18). With a texture only the texels whose top bit is set are see-through; the others stay solid, also inside the same polygon. 70 such polygons have no texture. The editor draws each such polygon twice, once with its glass texels and once with the solid ones (`levelMesh.ts`, `decodePage`).
 
 Vertex = `s16 x,y,z,pad` (8 bytes). With bit21 set there are `frames × nv` vertices; the exporter uses frame 0.
 
@@ -189,7 +198,7 @@ Ground query `0x8004D8C0(x, y, z)` (only caller `0x80043400`, the "ground height
 | 0x4A–0x4D | – | `0x8004E444` | ledge anywhere in the cell (block C only) | – |
 | 0x55–0x58 | – | `0x8004F000` | free-size ramp over the whole extent, 0→p1 towards +z, −x, −z, +x (flat p1 when p0 or p2 ≤ 64). Block C only | – |
 | 0x36, 0x44, 0x4E–0x51 in block C class 3 | – | `0x8004F438` (+ `0x8004FF20`) | circular wall: ring of radius p0, thickness max(64, 7.5 % of p0); 0x4E–0x51 keep one half (z<, x<, z>, x> centre) | – |
-| 0x46–0x49, 0x53/0x54, 0x52 in block C class 3 | – | `0x8004F984`, `0x800500D8` | quarter-circle curved ramps (79 records), half-pipes (19), 0x52 = no ground collision. **Not meshed** by `collision_tris` | – |
+| 0x46–0x49, 0x53/0x54, 0x52 in block C class 3 | – | `0x8004F984`, `0x800500D8` | quarter-circle ramps (79 records), whole tubes (10 in the game's rooms, 19 on the whole disc), and a mark without collision: §5.4a | – |
 
 Ledge shapes return "no hit" unless `G+0x296 == 1`. That mode is set only by the player routine at `0x80063FD0` (airborne probe in front of the player; H: ledge grab/hang). They are ±64-unit-wide strips at height p1, so they are not floors or walls. `collision_tris` draws them as thin yellow strips.
 
@@ -229,12 +238,38 @@ Not bound to the grid. Tested by the ground query (`0x8004DC44`, function `0x800
 | +0x18 | u16 | flags: 0x8000 = not a collider (all kind-9 zones), 0x0001 static, 0x0002 dynamic; bit 0x0100 is cleared by the event code | C bits / H names |
 | +0x20 | u16 | zone mask, ANDed with `0x800889B4(x, z)` (0xFFFF = everywhere) | C |
 | +0x22 | s16 | block D node index (path start / current node), −1 = none. In range in all 282 uses | C |
-| +0x24 | s16×3 | copy of the position (H: home position of moving volumes) | C data |
+| +0x24 | s16×3 | copy of the position (H: home position of moving volumes). **Not** for shapes 0x46–0x49 and 0x52, §5.4a | C |
 | +0x2A | s16×3 | unit direction (−1/0/1) for zones with an event (H: flow/push direction) | H |
 | +0x30 | s16 | first block E record, −1 = none (`0x8008B81C`). In range in all 86 uses | C |
 | +0x32 | s16 | runtime (set to −1 by `0x80073358`) | C |
 
 `level.py` parses these into `L["geometry"]["coll_blockC"]["records"]`; `collision_tris(L, include_disabled=True)` also returns the zones (`zone_water`, `zone_hazardN`, `zone`).
+
+### 5.4a Curved ramps, tubes and marks — C (code, run against it, in-game), kind 14 as marked
+
+**Quarter ramps 0x46–0x49** (ground `0x8004F984`, centre `0x8004FE48`, angle `0x8004FC8C`, walls `0x80076AC8`). A quarter of a ring that rises evenly with the angle. The words that are a copy of the position elsewhere mean something else here:
+
+| Word | Meaning |
+|---|---|
+| p0 = p2 | half the outer radius (the box around the quarter) |
+| p1 | height at the end of the quarter |
+| +0x24 = +0x28 | half the **inner** radius |
+| +0x26 | height at the beginning of the quarter |
+
+| Shape | Centre of the circle | Angles (4096 = a full turn) |
+|---|---|---|
+| 0x46 | (x + p0, z + p2) | 0x800–0xC00 |
+| 0x47 | (x + p0, z − p2) | 0x400–0x800 |
+| 0x48 | (x − p0, z − p2) | 0–0x400 |
+| 0x49 | (x − p0, z + p2) | 0xC00–0x1000 |
+
+All 79 records have rotation 0, kind 0 and no linked scenery piece, so moving the position alone is right, and shifting +0x24 with it (as for all others) would bend the ramp.
+
+**Tubes 0x53 (along x) and 0x54 (along z)** (ground `0x800500D8`, walls `0x80075A40`). A whole tube, not half a pipe: axis at the height of the position, radius `r` = p2 (0x53) or p0 (0x54), wall from r − 256 to r + 256, half length p0 or p2. One can stand inside and on top. They occur in the rooms 0x36, 0x37, 0x3B and 0x40.
+
+**0x52, kind 14** (14 records, all with extents 64, 64, 64): no collision at all. Drawn by the linked scenery piece, e.g. a ball on a chain in room 0x52. +0x24 is a second place that differs from the position in x or z: H, the two ends of a movement. In room 0x17 the piece stood still at its record's place for about 640 frames, in the original as well as after moving it, so what starts it is open.
+
+**Checks.** `packages/core/src/formats/collision.ts` against the game's own query `0x8004DF38`, run in an interpreter: 39,960 points on 404 records in all four directions, at most 2 units off on ramps and 8 on tubes; 12 points right on an edge hit in one and miss in the other. In the running game: Spike on a moved ramp in room 0x2A (4 of 4 places within 1 unit), inside and on top of turned tubes in 0x3B (12 of 12 within 1 unit) and in 0x37 (33 of 35 within 4 units). The two others are on *original* tubes of room 0x37, in their middle, and behave the same on the unmodified disc: Spike does not stay there. Why is open.
 
 ### 5.5 Blocks D and E — C layout, H meaning
 
@@ -252,7 +287,7 @@ In-game (docs/proofs/phase8-add-platform.png): copies of the tree-stump pedestal
 
 Cost: the whole collision sub-table is written once more (≈ 17 KB in area 2), so the first solid copy grows a room by several sectors; the build checks the 0x53000-byte limit (memory-budget.md).
 
-**Turning a shape.** The direction is part of the shape *number*; the rotation bits only repeat it (one value per shape on the whole disc). Turning by t quarter turns: 0x07, 0x0B, 0x13, 0x40 and 0x55 families go to direction −t; 0x26, 0x3C and 0x4E to +t; 0x24 and 0x25 swap on odd turns; boxes and cylinders only swap their extents. Curved walls (0x46–0x49, 0x52–0x54) and ledge 0x4D are not understood, so the build refuses to turn them (`turnShape` in `collision.ts`).
+**Turning a shape.** The direction is part of the shape *number*; the rotation bits only repeat it (one value per shape on the whole disc). Turning by t quarter turns: 0x07, 0x0B, 0x13, 0x40 and 0x55 families go to direction −t; 0x26, 0x3C and 0x4E to +t; 0x24 and 0x25 swap on odd turns; boxes and cylinders only swap their extents. Quarter ramps go to +t and keep their words at +0x24; tubes swap 0x53 and 0x54 and their extents on odd turns; of a 0x52 the second place turns along. Only the ledges 0x4A–0x4D are refused (`turnShape` in `collision.ts`); on the disc that is one kind, 0x4D in room 0x50, which belongs to no scenery piece.
 
 ### 5.7 Collision boxes, switching volumes off, removing scenery, Fresh Level — C (build), in-game as noted
 
@@ -423,6 +458,7 @@ Checked: 40 poses (70 parts) compared with the matrices of the running game, at 
 * A scan of the EXE and all 31 stage overlays for addresses in `0x80154000…0x801FFFFF` finds only `0x80154000`, `0x80154240/0x80154244` (exit table), `0x801544C4…`, `0x80154504`, the screen-grab buffer `0x801A8000` (below) and a stack address `0x801EFFF0`. **No code holds a fixed address inside a section.**
 * References inside sections are relative to their own section (`.ZED`: section-relative offsets; monkeys: section-relative header offsets; geometry: word offsets from the geometry block; collision: offsets from the collision sub-table). No section stores an offset into another section.
 * Therefore a section can be **relocated to the end of the level file by changing only `offs[i]` (and `sizes[i]` for consistency)**, or grown in place by shifting the later sections and adding the delta to their `offs`. Sections are stored in index order, 4-aligned, without gaps; sections 7–9 follow section 6.
+* **A gap behind the geometry section** is made the same way: the sections behind it are moved back by a multiple of 4 and their `offs` corrected. Models that have to stay close to the library go into it (import.md §2). C, G: 28 rooms play like that (docs/proofs).
 * File size on disc: members are whole sectors (`00-disc-and-archive.md`). Slack behind the payload is 32–2,040 B depending on the area (one 16-byte item record fits everywhere).
 * **File size in RAM: a level file must stay below 0x54000 bytes (344,064 B).** The level is loaded at `0x80154000`, and `0x8007FA4C` stores a 384×240 screen grab (`StoreImage` `0x800289D8`, 0x2D000 B) at the fixed address `0x801A8000`; `0x8007F848` loads it back (C addresses; called from `0x8008220C`, H: pause/capture screen). The largest level on the disc (area 0x23) ends at `0x801A6920`, 5,856 B below that buffer. The demo areas 0x63–0x67 additionally load a member at `0x801A0800`, so their level files must stay below 0x4C800 B.
 
@@ -453,4 +489,4 @@ Item drops from enemies need a free item slot (searched from slot 31 downwards),
 4. Render types 1, 7, 8 and 0x10, model bits 24–27.
 5. Records of `CAM.` in detail. Section 2 (`G+0x18C`, read by `0x80096838`: u16 pairs at +0x46 per area), monkey section offsets +0x08..+0x24, `.EFF`.
 6. Gimmick handlers (`0x800AF868[area]`) other than hint robots (type 34), and their links to collision blocks C/D/E.
-7. In-game test still needed: a level file close to the limit (the editor caps members at 0x53000 B, the largest retail level; see memory-budget.md). Relocating a section is proven for `.ITM`; record and route tables of `.ZED` away from their usual place are proven too (objects.md §2.1a).
+7. In-game test still needed: a level file close to the limit (the editor caps members at 0x53000 B, the largest retail level; see memory-budget.md). Relocating a section is proven for `.ITM`, and for all sections behind the geometry (§9.1); record and route tables of `.ZED` away from their usual place are proven too (objects.md §2.1a).

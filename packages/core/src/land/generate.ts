@@ -205,7 +205,9 @@ export class LandMaker {
   }
 
   /** Starts with what has to be there, and takes more as long as the room has space for it. */
-  private taking(level: Level, must: LevelEdit[], ctx: CompileContext, code: string): { edits: () => LevelEdit[]; take: (more: LevelEdit[]) => boolean } {
+  private taking(level: Level, must: LevelEdit[], context: CompileContext, code: string): { edits: () => LevelEdit[]; take: (more: LevelEdit[]) => boolean } {
+    // What fits is part of what a code gives.
+    const ctx = { ...context, keepPlaces: true };
     const add = (e: LevelEdit): LevelEdit => ({ ...e, made: code });
     let edits = must.map(add);
     compileLevel(level.bytes, level, edits, ctx);

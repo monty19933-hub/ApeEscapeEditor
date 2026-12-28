@@ -1,9 +1,9 @@
 /** Objects, enemies, monkeys, pickups and robots as the game draws them (docs/re/objects.md §1.1, §2.2, §2.5; level-format.md §6.2, §6.3, §7.3). */
 import { describe, expect, it } from 'vitest';
 import {
-  ALWAYS_LOADED_MEMBER, BinImage, Hed, Level, SMALL_MODELS_MEMBER, MONKEY_PICTURES_MEMBER, MeshBatch, OBJECT_TYPES, PartPose, buildObjectMesh, compactMesh, facingPoint, isJake, isSpawnedType,
+  ALWAYS_LOADED_MEMBER, BinImage, Hed, Level, SMALL_MODELS_MEMBER, MONKEY_PICTURES_MEMBER, MeshBatch, OBJECT_TYPES, PartPose, buildLevelMesh, buildObjectMesh, compactMesh, facingPoint, isJake, isSpawnedType,
   MONKEY_CLOTHES, MONKEY_GEAR, MONKEY_PATTERNS, MONKEY_WEAPONS, MonkeyClothes, MonkeyGear, ROBOT_MODEL_ROOMS, monkeyDress, monkeyProfile, parsePickupModels, parseRobotModel, pickupMesh, readRobotModels, robotMesh, robotModelId, usualGear, usualTemper, monkeyTemper, monkeyLevel, setTemper, TEMPER_RANGE, MONKEY_TRAITS,
-  monkeyMesh, objectBytes, objectMesh, objectStand, parseMonkeyExtras, parseMonkeyModel, parseObjectModel, parseObjectMotions, parsePack, poseObject, posedPoints, readMember, restingFrame, uploadedVram,
+  monkeyMesh, objectBytes, objectMesh, objectStand, parseMonkeyExtras, parseMonkeyModel, parseObjectModel, parseObjectMotions, parsePack, poseObject, posedPoints, readMember, restingFrame, spikeMesh, uploadedVram,
 } from '../src/index.js';
 import { SOURCE_BIN, allRooms, haveSource } from './fixture.js';
 
@@ -27,8 +27,8 @@ const height = (batches: { positions: Float32Array }[]) => {
 
 describe('small meshes', () => {
   const page = (fill: number) => ({ rgba: new Uint8Array(256 * 256 * 4).map((_, i) => (i % 4 === 3 ? 255 : (fill + Math.floor(i / 4) * 7) & 255)) });
-  const batch = (key: string, x: number, y: number, fill: number, semi = false) => ({
-    key, sky: false, semi, positions: new Float32Array(9).fill(fill), colors: new Float32Array(9).fill(1), owners: new Int32Array(1), page: page(fill),
+  const batch = (key: string, x: number, y: number, fill: number, blend?: 0 | 1) => ({
+    key, sky: false, blend, positions: new Float32Array(9).fill(fill), colors: new Float32Array(9).fill(1), owners: new Int32Array(1), page: page(fill),
     uvs: new Float32Array([[x, y], [x + 30, y], [x, y + 20]].flatMap(([u, v]) => [(u + 0.5) / 256, (v + 0.5) / 256])),
   }) as unknown as MeshBatch;
 
@@ -47,7 +47,7 @@ describe('small meshes', () => {
   });
 
   it('keep solid and half transparent triangles apart', () => {
-    expect(compactMesh([batch('a', 0, 0, 1), batch('b', 0, 0, 2, true)]).map((b) => b.semi)).toEqual([false, true]);
+    expect(compactMesh([batch('a', 0, 0, 1), batch('b', 0, 0, 2, 1)]).map((b) => b.blend)).toEqual([undefined, 1]);
   });
 });
 
@@ -273,6 +273,38 @@ describe.skipIf(!haveSource)('pickups', () => {
       expect(new Set(Array.from({ length: width }, (_, y) => String(at(width / 2, y)))).size).toBeGreaterThan(8);
     }
     expect(pickupMesh(1, models, vram(0x02)).every((b) => !b.normals)).toBe(true);
+  });
+});
+
+describe.skipIf(!haveSource)('Spike', () => {
+  it('stands on his place', () => {
+    const b = spikeMesh(member(SMALL_MODELS_MEMBER), vram(0x02));
+    const of = (k: number) => b.flatMap((x) => Array.from(x.positions).filter((_, i) => i % 3 === k));
+    const [xs, ys, zs] = [0, 1, 2].map(of), range = (v: number[]) => [Math.min(...v), Math.max(...v)].map(Math.round);
+    expect(range(ys)).toEqual([-268, -1]);
+    for (const v of [xs, zs]) expect(range(v).every((c) => Math.abs(c) < 90)).toBe(true);
+    expect(b.every((x) => x.blend === undefined)).toBe(true);
+  });
+});
+
+describe.skipIf(!haveSource)('see-through scenery', () => {
+  it('mixes as the polygons say, and what is solid in their pictures stays solid', () => {
+    const seen = new Map<number, number>();
+    for (const id of [0x01, 0x02, 0x18, 0x23]) {
+      const L = level(id), mesh = buildLevelMesh(L, vram(id), { sky: true });
+      for (const b of mesh) {
+        if (b.blend !== undefined) seen.set(b.blend, (seen.get(b.blend) ?? 0) + b.owners.length);
+        if (!b.key.endsWith(':solid')) continue;
+        // The rest of a glass batch: no texel is in both.
+        const glass = mesh.find((g) => `${g.key}:solid` === b.key)!;
+        for (let i = 3; i < glass.page!.rgba.length; i += 4) expect(glass.page!.rgba[i] && b.page!.rgba[i]).toBe(0);
+        expect(b.owners.length).toBeLessThanOrEqual(glass.owners.length);
+      }
+      const drawn = L.instances.reduce((n, i) => n + (L.models[i.model]?.polys.reduce((k, p) => k + (p.v.length === 4 ? 2 : 1), 0) ?? 0), 0);
+      const own = mesh.filter((b) => !b.key.startsWith('terrain') && !b.key.endsWith(':solid')).reduce((n, b) => n + b.owners.length, 0);
+      expect(own).toBe(drawn);
+    }
+    expect([...seen.keys()].sort()).toEqual([0, 1, 2, 3]);
   });
 });
 

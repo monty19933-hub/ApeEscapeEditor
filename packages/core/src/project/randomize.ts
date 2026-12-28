@@ -85,7 +85,7 @@ export class Mixer {
 
   room(area: number): RoomMix {
     const { world, mix } = this, { level } = this.rooms.find((r) => r.area === area)!;
-    const ctx = world.context(area);
+    const ctx: CompileContext = { ...world.context(area), keepPlaces: mix.old };
     const counts = Object.fromEntries(MIX_PARTS.map((p) => [p, 0])) as Record<MixPart, number>;
     const has = (p: MixPart) => mix.parts.includes(p);
     const dice = (p: string) => new Dice(mix.seed, area, p);
@@ -147,7 +147,7 @@ export class Mixer {
       const e: MonkeyEdit = { type: 'monkey', area, kind: 'monkey', index };
       if (has('places')) {
         const from = spawn.candidates.map((c) => c.node);
-        const free = placesNear(level, points, from).filter((n) => !from.includes(n) && at.every((p) => Math.hypot(points[n].pos[0] - p[0], points[n].pos[1] - p[1], points[n].pos[2] - p[2]) > ELBOW_ROOM));
+        const free = placesNear(level, points, from, !this.mix.old).filter((n) => !from.includes(n) && at.every((p) => Math.hypot(points[n].pos[0] - p[0], points[n].pos[1] - p[1], points[n].pos[2] - p[2]) > ELBOW_ROOM));
         if (free.length) { e.node = placeDice.pick(free); counts.places++; }
         at.push(points[e.node ?? from[0]]?.pos ?? spawn.candidates[0].pos);
       }

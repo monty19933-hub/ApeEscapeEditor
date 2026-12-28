@@ -97,13 +97,13 @@ async function installOverlay() {
       find(what){const f=typeof what==='string'?document.querySelector(what):[...document.querySelectorAll(what.in)].find(e=>e.textContent.replace(/^[^A-Za-z0-9+]+/,'').startsWith(what.text)&&!e.disabled);return f},
     };T;window.__tutorial.at(${mouse.x},${mouse.y});`);
 }
-async function moveTo(x, y) {
+async function moveTo(x, y, held) {
   const x0 = mouse.x, y0 = mouse.y, far = Math.hypot(x - x0, y - y0);
-  const n = Math.max(2, Math.round((8 + far / 45) * Math.max(PACE, 0.3)));
+  const n = Math.max(held ? 6 : 2, Math.round((8 + far / (held ? 25 : 45)) * Math.max(PACE, 0.3)));
   for (let i = 1; i <= n; i++) {
     const k = i / n, e = k * k * (3 - 2 * k);
     mouse.x = Math.round(x0 + (x - x0) * e); mouse.y = Math.round(y0 + (y - y0) * e);
-    send({ type: 'mouseMove', x: mouse.x, y: mouse.y });
+    send({ type: 'mouseMove', x: mouse.x, y: mouse.y, ...(held ? { button: 'left', modifiers: ['leftButtonDown', ...held] } : {}) });
     win.webContents.executeJavaScript(`window.__tutorial.at(${mouse.x},${mouse.y})`);
     await sleep(16);
   }
@@ -169,6 +169,54 @@ async function spot(p, more = false) {
   const at = e.last?.kind === 'monkey' ? p : e.last?.pos; // monkeys go to the nearest path point
   if (e.n <= before || !at || Math.abs(at[0] - p[0]) > 260 || Math.abs(at[2] - p[2]) > 260) throw new Error(`Placed at ${at} instead of ${p}`);
 }
+/** Press the left button at one point of the screen and let go at another. */
+async function dragMouse(from, to, keys = []) {
+  await moveTo(Math.round(from.x), Math.round(from.y));
+  await pause(180);
+  js(`T.ring(${mouse.x},${mouse.y})`);
+  send({ type: 'mouseDown', x: mouse.x, y: mouse.y, button: 'left', clickCount: 1, modifiers: keys });
+  await sleep(40);
+  await moveTo(Math.round(to.x), Math.round(to.y), keys);
+  await sleep(60);
+  await pause(220);
+  send({ type: 'mouseUp', x: mouse.x, y: mouse.y, button: 'left', clickCount: 1, modifiers: keys });
+  await sleep(160);
+  await pause(160);
+}
+const project = (p) => js(`return window.__viewport.project(${JSON.stringify(p)})`);
+const chosen = () => js(`const m=window.__markers().find(m=>m.id===S().selection);return m&&{id:m.id,pos:S().markerPos(m),size:m.size}`);
+const close = (a, b, d) => !!a && a.every((v, i) => Math.abs(v - b[i]) <= d);
+/** Drag a card of the library to a spot in the level. */
+async function drop(what, p, off = 1) {
+  const before = await js('return Object.keys(S().edits).length');
+  await dragMouse(await where(typeof what === 'string' && what[0] !== '.' ? { in: '.asset-card', text: what } : what), await project(p));
+  const n = await js('return Object.keys(S().edits).length'), m = await chosen();
+  if (n <= before || !m || !close([m.pos[0], 0, m.pos[2]], [p[0], 0, p[2]], off)) throw new Error(`${JSON.stringify(what)} dropped at ${m?.pos} instead of ${p}`);
+}
+/** Drag what is selected to another place: along the ground, or with Shift straight up. */
+async function slide(to) {
+  const m = await chosen(), lift = to[0] === m.pos[0] && to[2] === m.pos[2];
+  // Somewhere on it, as near to its middle as possible, and not on a handle of a box.
+  const s = await js(`const m=window.__markers().find(m=>m.id===S().selection),p=S().markerPos(m),V=window.__viewport,at=[];
+    if(m.size)for(const [i,k] of [[.5,.5],[-.5,.5],[.5,-.5],[-.5,-.5],[.8,0],[-.8,0],[.3,.8],[-.3,.8]])at.push(V.project([p[0]+m.size[0]*i,p[1]-m.size[1],p[2]+m.size[2]*k]));
+    else{const c=V.project(p);for(let r=0;r<160;r+=12)for(let a=0;a<12;a++)at.push({x:c.x+r*Math.cos(a*.5236),y:c.y+r*Math.sin(a*.5236)})}
+    return at.map(q=>({x:Math.round(q.x),y:Math.round(q.y)})).find(q=>V.thing(q.x,q.y)===m.id)`);
+  if (!s) throw new Error(`No place to take hold of ${m.id}`);
+  const a = await project(m.pos), b = await project([to[0], lift ? to[1] : m.pos[1], to[2]]);
+  await dragMouse(s, { x: s.x + b.x - a.x, y: s.y + b.y - a.y }, lift ? ['shift'] : []);
+  const now = await chosen();
+  if (now.id !== m.id || !close([now.pos[0], lift ? now.pos[1] : 0, now.pos[2]], [to[0], lift ? to[1] : 0, to[2]], 1)) throw new Error(`${m.id} went to ${now.pos} instead of ${to}`);
+}
+/** Pull a handle of the selected box (0 = x, 1 = top, 2 = z) until that side is at `to`. */
+async function pull(axis, side, to) {
+  const m = await chosen(), handle = [m.pos[0], m.pos[1] - (axis === 1 ? m.size[1] : m.size[1] / 2), m.pos[2]];
+  if (axis !== 1) handle[axis] += side * m.size[axis];
+  const target = [...handle];
+  target[axis] = to;
+  await dragMouse(await project(handle), await project(target));
+  const n = await chosen(), end = axis === 1 ? n.pos[1] - n.size[1] : n.pos[axis] + side * n.size[axis];
+  if (Math.abs(end - to) > 1) throw new Error(`Side ${axis}/${side} of the box is at ${end} instead of ${to}`);
+}
 const say = async (t) => { await js(`T.say(${JSON.stringify(t)})`); await pause(t ? 900 : 0); };
 async function still(name) {
   await js('T.overlay(false)');
@@ -177,11 +225,6 @@ async function still(name) {
   const img = await win.webContents.capturePage();
   await js('T.overlay(true)');
   fs.writeFileSync(path.join(images, `${name}.jpg`), img.resize({ width: 1500, quality: 'best' }).toJPEG(86));
-}
-const added = (kind) => js(`return Object.values(S().edits).filter(e=>e.type==='add'&&e.kind===${JSON.stringify(kind)}&&!e.id.startsWith('fresh-')).map(e=>({id:e.id,pos:e.pos}))`);
-async function expectAt(kind, pos) {
-  const last = (await added(kind)).at(-1);
-  if (!last || Math.abs(last.pos[0] - pos[0]) > 1 || Math.abs(last.pos[2] - pos[2]) > 1) throw new Error(`${kind} should be at ${pos}, but is at ${last?.pos}`);
 }
 const tab = (text) => clickOn({ in: '.asset-tab', text });
 const card = (text) => clickOn({ in: '.asset-card', text });
@@ -205,91 +248,96 @@ async function level() {
   await still('02-fresh-level');
   await clickOn({ in: '.toast button', text: 'Dismiss' });
 
-  await say('3 · Stone steps: pick a piece, click in the level');
+  await say('3 · Stone steps: drag pieces into the level');
   await look([-3300, -6400, -1900], [0, F, 2700]);
   await choose('select[title="Grid size"]', '1024');
   await tab('Platforms & Scenery');
-  await card('Piece 40');
   const steps = [[3584, 3], [3072, 2], [2560, 1]]; // far ones first, so nothing is in the way
-  for (const [z, high] of steps) for (let h = 0; h < high; h++) {
-    await spot([-256, F - BLOCK * h, z], true);
-    await expectAt('scenery', [-256, 0, z]);
-  }
+  for (const [z, high] of steps) for (let h = 0; h < high; h++) await drop('Piece 40', [-256, F - BLOCK * h, z]);
   await pause(500);
+  await js('S().select(null)');
   await still('03-steps');
-  await js('S().setPlacing(null)');
 
-  await say('4 · A big rock to climb');
-  await card('Piece 37');
-  await spot([1024, F, 3584]);
-  await expectAt('scenery', [1024, 0, 3584]);
+  await say('4 · A big rock: drop it, rotate it, push it into place');
+  await look([4300, -5600, -700], [300, F, 3200]);
+  await drop('Piece 37', [1536, F, 3584]);
   await pause(300);
   for (let i = 0; i < 3; i++) await button('Rotate');
-  await fill('X', '256');
+  await slide([256, F, 3584]);
   await pause(500);
   await still('04-rock');
 
-  await say('5 · Make it firm with collision boxes');
+  await say('5 · Make it firm: collision boxes, pulled to size');
+  await choose('select[title="Grid size"]', '256');
   await tab('Collision Boxes');
-  await js(`if(!S().layers.collision)S().toggleLayer('collision')`);
-  await card('Solid box');
-  await spot([1536, F, 3584]);
-  await fill('Width', '512'); await fill('Tall', '1040'); await fill('Depth', '1024');
-  await fill('X', '256'); await fill('Z', '3840');
-  await card('Solid box');
-  await spot([-1280, F, 3840]);
-  await fill('Width', '512'); await fill('Tall', '1040'); await fill('Depth', '512');
-  await fill('X', '-256'); await fill('Z', '4096');
+  await drop('Solid box', [1536, F, 3840]);
+  await pull(1, -1, F - 1024);
+  await pull(2, -1, 3328);
+  await pull(2, 1, 4352);
+  await slide([256, F, 3840]);
+  await look([-3600, -6000, -300], [-300, F, 3400]);
+  await drop('Solid box', [-1536, F, 4096]);
+  await pull(1, -1, F - 1024);
+  await slide([-256, F, 4096]);
   await pause(500);
   await still('05-boxes');
 
   await say('6 · Invisible walls, so nobody falls off');
   await look([0, -17500, -5200], [0, F, 300]);
-  rate = 2.5;
-  const walls = [[0, 4480, 9216, 256], [0, -4480, 9216, 256], [4480, 0, 256, 9216], [-4480, 0, 256, 9216]];
-  for (const [x, z, w, d] of walls) {
-    await card('Solid box');
-    await spot([x || 2048, F, z]); // beside the rock; the exact place is typed below
-    await fill('Width', String(w)); await fill('Tall', '2048'); await fill('Depth', String(d));
-    await fill('X', String(x)); await fill('Z', String(z));
-  }
-  rate = 1;
+  await choose('select[title="Grid size"]', '1024'); // large things, large steps
+  await drop('Solid box', [2048, F, 4608]); // beside the rock, which hides the middle
+  await pull(0, -1, -4608);
+  await pull(0, 1, 4608);
+  await pull(1, -1, F - 2048);
+  await say('Duplicate, Rotate: the other three walls');
+  await button('Duplicate');
+  await slide([0, F, -4608]);
+  await button('Duplicate');
+  await button('Rotate');
+  await slide([4608, F, 0]);
+  await button('Duplicate');
+  await slide([-4608, F, 0]);
+  await pause(300);
   await still('06-walls');
-  await js(`if(S().layers.collision)S().toggleLayer('collision');S().select(null)`);
+  await js('S().select(null)');
 
-  await say('7 · Trees and plants');
+  await say('7 · Palm trees: a trunk, and leaves on top');
   await look([600, -7200, -5600], [0, F, 600]);
+  await choose('select[title="Grid size"]', '256');
   await tab('Platforms & Scenery');
   let first = true;
   for (const [x, z] of [[2560, -1536], [-2048, -2304], [2304, 2560], [-2560, 1536]]) {
-    await card('Piece 13');
-    await spot([x, F, z]);
-    await expectAt('scenery', [x, 0, z]);
+    await drop('Piece 13', [x, F, z]);
     await clickOn('input[type=checkbox]');
-    await card('Piece 48');
-    await spot([x + 768, F, z]);
-    await fill('X', String(x)); await fill('Height', '2816');
-    if (first) { await pause(500); await still('07-tree'); first = false; rate = 2.5; }
+    await drop('Piece 48', [x + 768, F, z]);
+    if (first) await say('Shift lifts things straight up');
+    await slide([x + 768, -2816, z]);
+    await slide([x, -2816, z]);
+    if (first) { await pause(500); await still('07-tree'); first = false; rate = 3; await say('Three more of them'); }
   }
+  rate = 1;
+  await say('Plants: Shift+click places one after the other');
+  rate = 2;
   await card('Piece 24');
   for (const [x, z] of [[1792, -2048], [2048, -512], [-1024, -2560], [-1280, 1024], [1536, 1792], [-3072, -512]]) await spot([x, F, z], true);
   await js('S().setPlacing(null)');
   rate = 1;
   await say('A landmark from the original level');
-  await card('Piece 6');
-  await spot([-2304, F, 3840]);
+  await drop('Piece 6', [-2304, F, 3840]);
   await clickOn('input[type=checkbox]');
   await pause(600);
 
-  await say('8 · Monkeys, with their own names');
+  await say('8 · Monkeys, with their own names and clothes');
   await tab('Monkeys & Pickups');
-  await card('Monkey');
-  await spot([-1888, F, -1088]);
+  await look([-900, -2900, -3000], [-1888, F - 100, -1088]);
+  await drop('Monkey', [-1888, F, -1088], 260);
   await fill('Name', 'Mossy');
   await fill('About', 'Naps under the palm trees');
+  await clickOn('[role=radio]:nth-of-type(2)');
+  await pause(500);
   await still('08-monkey');
-  await card('Monkey');
-  await spot([1312, F, 1856]);
+  await look([2300, -2900, 0], [1312, F - 100, 1856]);
+  await drop('Monkey', [1312, F, 1856], 260);
   await fill('Name', 'Rocky');
   await fill('About', 'Guards the stone steps');
   await fill('Monkeys to catch', '3');
@@ -297,8 +345,7 @@ async function level() {
 
   await say('9 · A hint robot that says what you want');
   await look([-900, -3300, -4700], [900, F - 300, -1500]);
-  await card('Hint');
-  await spot([1024, F, -2048]);
+  await drop('Hint', [1024, F, -2048]);
   await fill('Direction in degrees', '180');
   await clickOn('.hint-text');
   await js('document.activeElement.select()');
@@ -314,24 +361,21 @@ async function level() {
 
   await say('10 · A secret tip on top, and a cookie robot');
   await look([-2900, -5600, 300], [-100, F - 500, 3500]);
-  await card('Secret tip');
-  await spot([-256, F - 1040, 4096]);
+  await drop('Secret tip', [-256, F - 1040, 4096], 64);
   await fill('Direction in degrees', '180');
   await clickOn('.hint-text');
   await js('document.activeElement.select()');
   await type('You made it to the top!\n\nSneak up on the monkeys. If you run, they hear you coming.');
   await pause(900);
   await still('10-secret-tip');
-  await card('Cookie');
-  await spot([-1536, F, 2816]);
+  await drop('Cookie', [-1536, F, 2816]);
   await fill('Direction in degrees', '180');
 
   await say('11 · Pickups show the way');
   await card('Energy Chip');
   for (const p of [[-256, F - BLOCK * 3, 3584], [-256, F - BLOCK * 2, 3072], [-256, F - BLOCK, 2560]]) await spot(p, true);
   await js('S().setPlacing(null)');
-  await card('Extra Life');
-  await spot([256, F - 1040, 3840]);
+  await drop('Extra Life', [256, F - 1040, 3840], 64);
   await look([600, -7200, -5600], [0, F, 600]);
   await card('Energy Chip');
   for (const [x, z] of [[1024, -1280], [768, -512], [512, 256], [256, 1024], [0, 1792]]) await spot([x, F, z], true);
@@ -342,10 +386,8 @@ async function level() {
   await say('12 · Something to fight');
   await tab('Objects');
   await js(`document.querySelector('.asset-card').setAttribute('data-first','1')`);
-  await clickOn('.asset-card[data-first]');
-  await spot([2048, F, 512]);
-  await clickOn('.asset-card');
-  await spot([-1280, F, -256]);
+  await drop('.asset-card[data-first]', [2048, F, 512]);
+  await drop('.asset-card[data-first]', [-1280, F, -256]);
   await pause(400);
 
   await js('S().select(null)');

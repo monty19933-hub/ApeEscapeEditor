@@ -39,7 +39,9 @@ Level members on the retail disc range from 18 to **166 sectors** (largest: area
 | Absolute wall | 0x54000 bytes (168 sectors) — packet buffer 0 starts here | not allowed |
 | Areas whose chain loads an extra member at `0x801A0800` (`0x63–0x67`, attract demos) | level must stay ≤ 0x4C800 or it overwrites that member | H — not enforced yet (these areas are not edited) |
 | Texture pack | ≤ 0x45800 bytes, the largest on the disc | enforced (`PACK_MAX_BYTES`) |
-| Models behind the library | within 0x3FFFC bytes of its start | enforced; full rooms must lose scenery before foreign pieces fit (import.md §2) |
+| Models behind the library | within 0x3FFFC bytes of its start | enforced; where the end of the file is too far away, the build makes a gap behind the geometry (import.md §2) |
+
+The models' reach and this size are separate limits: since the gap, most full rooms end at the size.
 
 Beyond the wall would need relocating the packet buffers / stack (an "Emulator Expanded" change to the EXE) — not investigated yet.
 

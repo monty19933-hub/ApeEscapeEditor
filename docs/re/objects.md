@@ -95,7 +95,7 @@ Per-frame update: `0x80051320` calls `0x800AF350[type]` (0x73 entries). Three ki
 
 ### 2.2 Object model blob (binder `0x80015BA0`) — C layout
 
-`u16 ?, u16 npolys, u16 nparts, u16 nverts, u16 ncolors, u16 vertex16 (≠0 → 16-byte vertices)`, then `ncolors × RGBx`, `nparts × 12 B` (`s16 nverts, s16 first_vertex, s16 x, y, z, s16 parent+1`; offsets are relative to the parent part, 0 = root — H, gives coherent models for all 189 types), `nverts × 8 B` (`s16 x,y,z,pad`), then a polygon stream in the format of `level-format.md` §4.3.
+`u16 ?, u16 npolys, u16 nparts, u16 nverts, u16 ncolors, u16 directions (≠0 → the points are followed by as many surface directions)`, then `ncolors × RGBx`, `nparts × 12 B` (`s16 nverts, s16 first_vertex, s16 x, y, z, s16 parent+1`; offsets are relative to the parent part, 0 = root — H, gives coherent models for all 189 types), `nverts × 8 B` (`s16 x,y,z,pad`), with that word set `nverts × 8 B` directions of the surface (4096 = 1.0), then a polygon stream in the format of `level-format.md` §4.3.
 
 The same layout serves the monkeys and hint robots (binder `0x80015AC0`). A polygon whose GPU code has bit 1 set is half transparent.
 
@@ -274,6 +274,20 @@ Shown differently on purpose: robots 0x05/0x21/0x31 (folded up until Spike comes
 
 Pictures: the room's pack plus archive members 0x04 and 0x09, which are always in video memory (`textures.md`).
 
+### 2.6 Spike — C (layout, picture)
+
+Archive member 0x08, always in memory at `0x80103000`, begins with a directory: `u32 46`, then 46 × (`u16` place in words from the member's start, `u16` kind).
+
+| Entry | At | Content |
+|---|---|---|
+| 0 (kind 4) | 0xBC | Spike's body: 16 parts, 328 points, 80 colours, 360 polygons, layout of §2.2 with directions |
+| 1 (kind 1) | 0x34B0 | 20 small things that hang on him, gadgets among them |
+| 2 | 0x8E18 | pickups (§1.1) |
+| 3 | 0xD788 | monkeys' faces and gear (level-format.md §6.2) |
+| 4–45 | from 0x1035C | ten sets of motions: frames (kind 0xA), clips (0xD, records of 8 bytes: first frame, last frame, step, …) and two more kinds (0xB, 0xC; meaning open) |
+
+The first set has 1,312 frames of 18 words (16 parts + 2), the layout of the monkeys' frames; frame 0 is Spike standing. Drawn like this he is 267 units tall and his soles are on his point. Code: `packages/core/src/game/spikeLooks.ts`.
+
 ## 3. Progression data
 
 ### 3.1 Stage table = KKIIDDZZ member 0x16 (22), loaded raw to RAM `0x80102400` — C
@@ -355,6 +369,6 @@ Half-done:
 1. **Type names (§2.3, §2.4)** are read off model renders only. No handler was traced far enough to confirm behaviour (enemy vs. platform vs. prop), and record fields `a4`/`a6`/+0x0C/+0x10 are understood only through two helper calls. Names marked H in the table were seen in the game.
 2. Types ≥ 0xB7 and the resource types: which overlay function consumes each one was not traced.
 3. The per-monkey "caught" bits in the save data and the monkey behaviour tables (monkey section header +0x08…+0x24) were not found, so "adding a monkey" is confirmed only for the level file and the stage total (level-format.md §9.3).
-4. Collision: block C curved ramps (0x46–0x49) and half-pipes (0x53/0x54) are not meshed; block E types other than 3 and the meaning of zone types 0/2/3/8 are open (level-format.md §5.4, §5.5).
+4. Collision: block E types other than 3 and the meaning of zone types 0/2/3/8 are open (level-format.md §5.4, §5.5). Curved ramps and tubes: solved, §5.4a.
 
 Next steps, in order: (a) in-game test of one appended item, one appended object record with the record table moved (`rec_off`), and one added monkey plus the member 0x16 total; (b) trace the three global handlers (`0x80053550`, `0x80053E98`, `0x80055174`) to name their record fields; (c) confirm type names with emulator screenshots per area; (d) find the monkey capture flags.

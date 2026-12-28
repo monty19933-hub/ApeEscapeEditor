@@ -49,7 +49,13 @@ const LEDGE: Record<number, Seg[]> = {
   0x4a: [], 0x4b: [], 0x4c: [], 0x4d: [],
 };
 const RING: Record<number, [number, number] | null> = { 0x36: null, 0x44: null, 0x4e: [0, -1], 0x4f: [-1, 0], 0x50: [0, 1], 0x51: [1, 0] };
-const NOT_MESHED = new Set([0x46, 0x47, 0x48, 0x49, 0x52, 0x53, 0x54]);
+/** Shapes that placed volumes of class 3 can have besides rings: ramps in a quarter circle, no collision at all, tubes. */
+const CURVES = 0x46, NOTHING = 0x52, TUBE_X = 0x53, TUBE_Z = 0x54;
+/** Half the thickness of a tube's wall, and how a tube's wall is split up for drawing. */
+export const TUBE_WALL = 256;
+const TUBE_SIDES = 24, CURVE_STEPS = 12;
+export const isCurve = (shape: number): boolean => shape >= CURVES && shape <= CURVES + 3;
+export const isTube = (shape: number): boolean => shape === TUBE_X || shape === TUBE_Z;
 
 /** Truncating integer division, as the MIPS code does it. */
 const tdiv = (a: number, b: number) => Math.trunc(a / b);
@@ -106,14 +112,14 @@ const DIRECTIONAL: [number, number, 1 | -1, boolean][] = [
   [0x07, 1, -1, true], [0x0b, 2, -1, true], [0x13, 4, -1, true], [0x40, 1, -1, true], // ramps: +z, −x, −z, +x
   [0x26, 1, 1, true], [0x3c, 1, 1, true], // diagonal and side halves
   [0x4e, 1, 1, false], [0x55, 1, -1, false], // half rings, free-size ramps
+  [CURVES, 1, 1, false],
 ];
-const ROUND_OR_SQUARE = new Set([0x00, 0x01, 0x02, 0x23, 0x36, 0x3b, 0x44, 0x45, 0x59]);
+const ROUND_OR_SQUARE = new Set([0x00, 0x01, 0x02, 0x23, 0x36, 0x3b, 0x44, 0x45, NOTHING, 0x59]);
 
 /**
  * A collision shape after `turn` quarter turns (same direction as scenery instances).
  * The direction is part of the shape number; the word's rotation bits only repeat it (one
- * value per shape on the whole disc). Null for shapes whose orientation is not understood
- * (quarter-circle walls, half-pipes, ledge lines).
+ * value per shape on the whole disc). Null for ledge lines, which no piece of scenery has.
  */
 export function turnShape(shape: number, turn: number): { shape: number; rot: number } | null {
   const t = turn & 3;
@@ -124,6 +130,7 @@ export function turnShape(shape: number, turn: number): { shape: number; rot: nu
   }
   if (ROUND_OR_SQUARE.has(shape)) return { shape, rot: 0 };
   if (shape === 0x24 || shape === 0x25) return { shape: t & 1 ? shape ^ 1 : shape, rot: 0 }; // logs along x / z
+  if (isTube(shape)) return { shape: t & 1 ? TUBE_X + TUBE_Z - shape : shape, rot: 0 };
   return null;
 }
 
@@ -203,10 +210,50 @@ function shapeMesh(height: HeightFn, bottom: number, cx: number, cz: number, hal
   }
 }
 
-/** Height of a free-placed volume above its bottom, or null for the curved walls that are not understood. */
+/**
+ * A ramp in a quarter circle (0x8004F984). Its centre is a corner of its box, its ring reaches from
+ * twice home[0] to twice p0, and its height changes evenly with the angle from home[1] to p1.
+ */
+interface Curve { cx: number; cz: number; inner: number; outer: number; from: number; h0: number; h1: number }
+function curveOf(v: CollisionVolume): Curve {
+  const i = v.shape - CURVES; // the box lies at −x−z, −x+z, +x+z, +x−z of the centre
+  const [sx, sz] = [[1, 1], [1, -1], [-1, -1], [-1, 1]][i];
+  return { cx: sx * v.p[0], cz: sz * v.p[2], inner: 2 * v.home[0], outer: 2 * v.p[0], from: [2, 1, 0, 3][i], h0: v.home[1], h1: v.p[1] };
+}
+
+function curveSurface(v: CollisionVolume): HeightFn {
+  const { cx, cz, inner, outer, from, h0, h1 } = curveOf(v);
+  return (lx, lz) => {
+    const x = lx - cx, z = lz - cz, d = isqrt(x * x + z * z);
+    if (Math.abs(lx) > v.p[0] || Math.abs(lz) > v.p[2] || d < inner || d > outer) return null;
+    const turned = (Math.atan2(z, x) / (Math.PI / 2) - from + 8) % 4, quarter = turned > 2 ? 0 : Math.min(1, turned);
+    return h0 + tdiv((h1 - h0) * Math.round(quarter * 1024), 1024);
+  };
+}
+
+/**
+ * What of a free-placed volume is solid at a place, as [from, to] above its bottom: a tube
+ * (0x800500D8) has a floor and a roof, its middle being at the volume's own height.
+ */
+export function volumeSolids(v: CollisionVolume): (lx: number, lz: number) => [number, number][] {
+  if (v.cls === 3 && isTube(v.shape)) {
+    const [along, r] = v.shape === TUBE_X ? [v.p[0], v.p[2]] : [v.p[2], v.p[0]], out = r + TUBE_WALL, inn = r - TUBE_WALL;
+    return (lx, lz) => {
+      const [a, d] = v.shape === TUBE_X ? [lx, lz] : [lz, lx];
+      if (Math.abs(a) > along || Math.abs(d) >= out) return [];
+      const far = isqrt(out * out - d * d), near = isqrt(inn * inn - d * d);
+      return Math.abs(d) < inn ? [[-far, -near], [near, far]] : [[-far, far]];
+    };
+  }
+  const height = volumeSurface(v);
+  return (lx, lz) => { const h = height?.(lx, lz) ?? null; return h === null ? [] : [[0, h]]; };
+}
+
+/** Height of a free-placed volume above its bottom, or null if it has no surface of that kind (tubes: `volumeSolids`). */
 export function volumeSurface(v: CollisionVolume): HeightFn | null {
   const [p0, p1, p2] = v.p;
-  if (v.cls === 3 && NOT_MESHED.has(v.shape)) return null;
+  if (v.cls === 3 && isCurve(v.shape)) return curveSurface(v);
+  if (v.cls === 3 && (v.shape === NOTHING || isTube(v.shape))) return null;
   if (v.cls === 3 && v.shape in RING) return (lx, lz) => ringSurface(v.shape, v.p, lx, lz);
   if ((v.cls === 3 || v.cls === 9) && v.shape !== 0x24 && v.shape !== 0x25) return (lx, lz) => (isqrt(lx * lx + lz * lz) < p0 ? p1 : null);
   const shaped = v.cls === 2 || v.cls === 4 || v.cls === 3;
@@ -215,8 +262,42 @@ export function volumeSurface(v: CollisionVolume): HeightFn | null {
 
 /** Lines to hang on to, which are neither floor nor wall. */
 export const isLedge = (shape: number): boolean => shape in LEDGE;
-/** Curved shapes whose surface is not understood. */
-export const isCurved = (shape: number): boolean => NOT_MESHED.has(shape);
+/** Ramps in a quarter circle, tubes, and marks without collision. */
+export const isCurved = (shape: number): boolean => isCurve(shape) || isTube(shape) || shape === NOTHING;
+
+/** The second place of a volume (+0x24) after it was moved to `to`, and turned with whatever it belongs to. */
+export function homeAt(v: CollisionVolume, to: Vec3, turn = 0): Vec3 {
+  if (isCurve(v.shape)) return v.home; // not a place but the measures of the curve
+  const [x, y, z] = v.home.map((h, k) => h - v.pos[k]), d = [[x, y, z], [z, y, -x], [-x, y, -z], [-z, y, x]][turn & 3];
+  return [to[0] + d[0], to[1] + d[1], to[2] + d[2]];
+}
+
+/** Surfaces and sides of a curved ramp or a tube, as smooth as they are in the game. */
+function roundMesh(v: CollisionVolume, kind: string, source: CollisionTri['source'], out: CollisionTri[]): void {
+  const quad = (a: Vec3, b: Vec3, c: Vec3, d: Vec3) => { for (const tri of [[a, b, c], [a, c, d]] as [Vec3, Vec3, Vec3][]) out.push({ tri, kind, source }); };
+  const [x, y, z] = v.pos;
+  if (isCurve(v.shape)) {
+    const c = curveOf(v), at = (r: number, k: number, foot = false): Vec3 => {
+      const a = ((c.from + k / CURVE_STEPS) * Math.PI) / 2;
+      return [x + c.cx + Math.cos(a) * r, y - (foot ? 0 : c.h0 + ((c.h1 - c.h0) * k) / CURVE_STEPS), z + c.cz + Math.sin(a) * r];
+    };
+    for (let k = 0; k < CURVE_STEPS; k++) {
+      quad(at(c.inner, k), at(c.outer, k), at(c.outer, k + 1), at(c.inner, k + 1));
+      for (const r of c.inner ? [c.inner, c.outer] : [c.outer]) quad(at(r, k), at(r, k + 1), at(r, k + 1, true), at(r, k, true));
+    }
+    for (const k of [0, CURVE_STEPS]) quad(at(c.inner, k), at(c.outer, k), at(c.outer, k, true), at(c.inner, k, true));
+    return;
+  }
+  const [along, r] = v.shape === TUBE_X ? [v.p[0], v.p[2]] : [v.p[2], v.p[0]];
+  const at = (radius: number, k: number, end: number): Vec3 => {
+    const a = (k / TUBE_SIDES) * 2 * Math.PI, d = Math.cos(a) * radius, h = y - Math.sin(a) * radius;
+    return v.shape === TUBE_X ? [x + end * along, h, z + d] : [x + d, h, z + end * along];
+  };
+  for (let k = 0; k < TUBE_SIDES; k++) {
+    for (const s of [r - TUBE_WALL, r + TUBE_WALL]) quad(at(s, k, -1), at(s, k + 1, -1), at(s, k + 1, 1), at(s, k, 1));
+    for (const e of [-1, 1]) quad(at(r - TUBE_WALL, k, e), at(r - TUBE_WALL, k + 1, e), at(r + TUBE_WALL, k + 1, e), at(r + TUBE_WALL, k, e));
+  }
+}
 
 export interface CollisionMeshOptions {
   step?: number;
@@ -270,8 +351,11 @@ export function collisionTris(level: Level, opts: CollisionMeshOptions = {}): Co
       const [p0, , p2] = v.p;
       let kind = surfaceKind(v.attr) === 'solid' ? 'volume' : surfaceKind(v.attr);
       if (zone) kind = v.zoneType === 1 ? 'zone_water' : kind.startsWith('hazard') ? `zone_${kind}` : 'zone';
-      const fn = volumeSurface(v);
-      if (!fn) return;
+      if (v.cls === 3 && isCurved(v.shape)) {
+        if (v.shape !== NOTHING) roundMesh(v, kind, { type: 'volume', index }, out);
+        return;
+      }
+      const fn = volumeSurface(v)!;
       const half = Math.max(p0, p2, 1);
       const st = Math.max(step, Math.floor((2 * half) / 32));
       shapeMesh(fn, y, x, z, half, st, out, kind, { type: 'volume', index });

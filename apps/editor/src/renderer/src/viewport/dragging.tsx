@@ -18,16 +18,28 @@ export interface MouseRole {
   box?: boolean;
   /** The thing it belongs to (marker id), by triangle. */
   thing?: (face: number | null | undefined) => string | null;
+  /** The inside of an exit: whatever stands in it comes first. */
+  through?: boolean;
   /** Handle of the selected box: axis and side. */
   handle?: { axis: 0 | 1 | 2; side: 1 | -1 };
 }
 const role = (o: THREE.Object3D) => o.userData as MouseRole;
+
+/** Of all that lies under the mouse, nearest first, what the user means. */
+export function meant<T extends THREE.Intersection>(hits: T[]): T | undefined {
+  const things = hits.filter((h) => role(h.object).thing), first = things[0];
+  if (!first || !role(first.object).through) return first;
+  const inside = things.find((h) => !role(h.object).through);
+  return inside && !role(inside.object).surface ? inside : first;
+}
 
 export interface Picker {
   /** Whether a point on the screen is over the level. */
   inside(x: number, y: number): boolean;
   /** The spot of the level under a point on the screen. */
   surface(x: number, y: number, skip?: string): Vec3 | null;
+  /** The thing under a point on the screen that could be dragged from there. */
+  thing(x: number, y: number): string | null;
 }
 /** Set while a level is on screen. */
 export let picker: Picker | null = null;
@@ -39,8 +51,8 @@ const FOLLOWS_GROUND = 640;
 /** The mouse has to move this many pixels before a press becomes a drag. */
 const DRAG_START = 5;
 
-/** Original scenery and boxes fill the view: those have to be selected before they can be dragged. */
-const needsSelecting = (m: SceneMarker) => m.kind === 'geometry' || m.kind === 'volume';
+/** Original scenery, boxes and exits fill the view: those have to be selected before they can be dragged. */
+const needsSelecting = (m: SceneMarker) => m.kind === 'geometry' || m.kind === 'volume' || m.kind === 'exit';
 
 interface Grab {
   marker?: SceneMarker;
@@ -53,6 +65,7 @@ interface Grab {
   offset: { x: number; y: number };
   /** Height of the thing's position above the spot it follows (game units, Y down). */
   gap: number;
+  /** For `lift`: how far up its line the press was from it. */
   lift: number;
 }
 
@@ -107,14 +120,12 @@ export function DragTool({ scene: level }: { scene: AreaScene }) {
       const top = document.elementFromPoint(x, y);
       return !!top && !!canvas.closest('.viewport')?.contains(top);
     };
-    const mine: Picker = { inside, surface };
-    picker = mine;
 
     const st = useEditor.getState;
     const markerOf = (id: string | null) => (id ? effectiveMarkers(st()).find((m) => m.id === id) : undefined);
     const thingAt = (x: number, y: number) => {
       aim(x, y);
-      const hit = ray.intersectObjects(meshes((u) => u.thing), false)[0];
+      const hit = meant(ray.intersectObjects(meshes((u) => u.thing), false));
       return hit ? role(hit.object).thing!(hit.faceIndex) : null;
     };
     const handleAt = (x: number, y: number) => {
@@ -126,6 +137,9 @@ export function DragTool({ scene: level }: { scene: AreaScene }) {
       const m = markerOf(id);
       return m && !m.sky && (!needsSelecting(m) || st().selection === m.id) ? m : undefined;
     };
+
+    const mine: Picker = { inside, surface, thing: (x, y) => (inside(x, y) ? draggable(thingAt(x, y))?.id ?? null : null) };
+    picker = mine;
 
     let grab: Grab | null = null;
     let last: PointerEvent | null = null;
@@ -162,12 +176,13 @@ export function DragTool({ scene: level }: { scene: AreaScene }) {
       const m = markerOf(g.marker!.id)!, pos = st().markerPos(m);
       const foot = pos[1] + footOf(m);
       const ground = way === 'lift' ? null : below([pos[0], foot, pos[2]], 64, m.id);
-      g.way = way === 'lift' ? 'lift' : ground !== null && ground - foot < FOLLOWS_GROUND ? 'ground' : 'level';
+      // Boxes keep their height: they are there to be pushed into scenery, not to climb onto it.
+      g.way = way === 'lift' ? 'lift' : m.kind !== 'volume' && ground !== null && ground - foot < FOLLOWS_GROUND ? 'ground' : 'level';
       const spot: Vec3 = g.way === 'ground' ? [pos[0], ground!, pos[2]] : pos;
       g.gap = pos[1] - spot[1];
       const s = toScreen(spot);
       g.offset = { x: x - s.x, y: y - s.y };
-      g.lift = pos[1] - along(x, y, pos, 1);
+      g.lift = -along(x, y, pos, 1);
     };
 
     const follow = (e: PointerEvent) => {
@@ -188,7 +203,7 @@ export function DragTool({ scene: level }: { scene: AreaScene }) {
       if (!m) return;
       const pos = st().markerPos(m);
       let to: Vec3 | null = null;
-      if (g.way === 'lift') to = [pos[0], q(along(e.clientX, e.clientY, pos, 1) + g.lift), pos[2]];
+      if (g.way === 'lift') to = [pos[0], q(pos[1] + along(e.clientX, e.clientY, pos, 1) + g.lift), pos[2]];
       else {
         const x = e.clientX - g.offset.x, y = e.clientY - g.offset.y;
         if (g.way === 'ground') to = surface(x, y, m.id);

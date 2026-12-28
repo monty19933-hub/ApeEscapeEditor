@@ -40,11 +40,11 @@ const plain = (p: PathPoint) => (p.flags & ~0x80000) === 0;
  * Points a monkey could stand on instead of `from`, such that whoever reaches the old place
  * reaches the new one on foot, and back: only links that go both ways, without high steps, walls or
  * gaps in between, and never from land into water, where only the Water Net catches monkeys.
- * None for a monkey that rides on something.
+ * None for a monkey that rides on something. `curves`: whether the way may lead over curved ramps.
  */
-export function placesNear(level: Level, points: PathPoint[], from: number[]): number[] {
+export function placesNear(level: Level, points: PathPoint[], from: number[], curves = true): number[] {
   if (from.some((i) => points[i] && points[i].flags & SEAT)) return [];
-  const seen = new Set(from.filter((i) => points[i])), todo = [...seen], footing = new Footing(level);
+  const seen = new Set(from.filter((i) => points[i])), todo = [...seen], footing = new Footing(level, false, curves);
   while (todo.length) {
     const a = points[todo.pop()!];
     for (const { to, twoWay } of a.links) {

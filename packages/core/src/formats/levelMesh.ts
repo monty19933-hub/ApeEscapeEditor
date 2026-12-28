@@ -6,6 +6,9 @@ import { Level, Poly, isSkyType, turnedPoint, Vec3 } from './level.js';
 import { Vram } from './texturePack.js';
 import { TERRAIN_TPAGE, forEachTerrainTri } from './terrain.js';
 
+/** How a half-transparent polygon mixes with what is behind it (PS1): 0 half and half, 1 added, 2 taken away, 3 a quarter added. */
+export type Blend = 0 | 1 | 2 | 3;
+
 export interface MeshBatch {
   /** 'tpage:clut' for textured batches, 'flat' for colour-only, 'terrain[:clut]' for the ground. */
   key: string;
@@ -14,10 +17,10 @@ export interface MeshBatch {
   uvs?: Float32Array;
   /** Instance index per triangle (-1 = terrain). */
   owners: Int32Array;
-  page?: { tpage: number; clut: number; rgba: Uint8Array; semiTransparent: boolean };
+  page?: { tpage: number; clut: number; rgba: Uint8Array };
   sky: boolean;
-  /** Half transparent (objects only). With a picture, the alpha in it says where. */
-  semi?: boolean;
+  /** Half transparent, where its picture (if any) shows something. */
+  blend?: Blend;
 }
 
 class Builder {
@@ -45,14 +48,13 @@ export interface LevelMeshOptions {
 
 /** Collects triangles by the picture they use. */
 class Meshes {
-  private readonly builders = new Map<string, { b: Builder; tpage?: number; clut?: number; sky: boolean; semi: boolean }>();
-  /** `glass`: show half-transparent polygons as such. */
-  constructor(private readonly vram?: Vram, private readonly glass = false) {}
+  private readonly builders = new Map<string, { b: Builder; tpage?: number; clut?: number; sky: boolean; blend?: Blend }>();
+  constructor(private readonly vram?: Vram) {}
 
-  get(name: string, sky: boolean, tpage?: number, clut?: number, semi = false): Builder {
-    const key = semi ? `${name}:semi` : name;
+  get(name: string, sky: boolean, tpage?: number, clut?: number, blend?: Blend): Builder {
+    const key = blend === undefined ? name : `${name}:glass${blend}`;
     let e = this.builders.get(key);
-    if (!e) this.builders.set(key, (e = { b: new Builder(), tpage, clut, sky, semi }));
+    if (!e) this.builders.set(key, (e = { b: new Builder(), tpage, clut, sky, blend }));
     return e.b;
   }
 
@@ -67,13 +69,33 @@ class Meshes {
         const c = colors[p.code & 0x10 ? own : p.c[0]] ?? [128, 128, 128];
         return [c[0] * scale, c[1] * scale, c[2] * scale] as [number, number, number];
       });
+      // Without a picture a polygon mixes like the one drawn before it; half and half stands for that.
+      const blend = !p.semi ? undefined : textured ? ((p.tpage! >> 5) & 3) as Blend : 0;
       const b = textured
-        ? this.get(`${sky ? 'sky:' : ''}${p.tpage}:${p.clut}`, sky, p.tpage, p.clut, this.glass && p.semi)
-        : this.get(sky ? 'sky:flat' : 'flat', sky, undefined, undefined, this.glass && p.semi);
+        ? this.get(`${sky ? 'sky:' : ''}${p.tpage}:${p.clut}`, sky, p.tpage, p.clut, blend)
+        : this.get(sky ? 'sky:flat' : 'flat', sky, undefined, undefined, blend);
       for (const t of p.v.length === 4 ? [[0, 1, 2], [1, 3, 2]] : [[0, 1, 2]]) {
         b.tri(t.map((k) => points[p.v[k]]), t.map((k) => cols[k]), owner, textured ? t.map((k) => p.uv![k]) : undefined);
       }
     }
+  }
+
+  /** The triangles of a batch on which a picture shows something: the frames of windows, the leaves of a glowing plant. */
+  private showing(of: MeshBatch, key: string, page: NonNullable<MeshBatch['page']>): MeshBatch | undefined {
+    const tris = [...of.owners.keys()].filter((t) => {
+      const [us, vs] = [0, 1].map((k) => [0, 2, 4].map((i) => Math.floor(of.uvs![t * 6 + i + k] * 256)));
+      for (let y = Math.min(...vs); y <= Math.max(...vs); y++) {
+        for (let x = Math.min(...us); x <= Math.max(...us); x++) if (page.rgba[(y * 256 + x) * 4 + 3]) return true;
+      }
+      return false;
+    });
+    if (!tris.length) return undefined;
+    const take = (from: Float32Array, per: number) => {
+      const p = new Float32Array(tris.length * per);
+      tris.forEach((t, i) => p.set(from.subarray(t * per, t * per + per), i * per));
+      return p;
+    };
+    return { key: `${key}:solid`, positions: take(of.positions, 9), colors: take(of.colors, 9), uvs: take(of.uvs!, 6), owners: Int32Array.from(tris, (t) => of.owners[t]), page, sky: of.sky };
   }
 
   done(): MeshBatch[] {
@@ -86,11 +108,14 @@ class Meshes {
         colors: new Float32Array(e.b.col),
         owners: new Int32Array(e.b.owners),
         sky: e.sky,
-        ...(e.semi ? { semi: true } : {}),
+        ...(e.blend === undefined ? {} : { blend: e.blend }),
       };
       if (e.tpage !== undefined && this.vram) {
+        const page = (part?: 'glass' | 'solid') => ({ tpage: e.tpage!, clut: e.clut!, rgba: this.vram!.decodePage(e.tpage!, e.clut!, part) });
         batch.uvs = new Float32Array(e.b.uv);
-        batch.page = { tpage: e.tpage, clut: e.clut!, rgba: this.vram.decodePage(e.tpage, e.clut!, e.semi), semiTransparent: e.semi };
+        batch.page = page(e.blend === undefined ? undefined : 'glass');
+        const solid = e.blend === undefined ? undefined : this.showing(batch, key, page('solid'));
+        if (solid) out.push(solid);
       }
       out.push(batch);
     }
@@ -100,7 +125,7 @@ class Meshes {
 
 /** Polygons with their points in place as triangles. */
 export function meshOf(polys: Poly[], points: Vec3[], colors: [number, number, number][], vram?: Vram): MeshBatch[] {
-  const m = new Meshes(vram, true);
+  const m = new Meshes(vram);
   m.polys(polys, points, colors, 0, false);
   return m.done();
 }

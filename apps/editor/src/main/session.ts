@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import {
   BinImage, Hed, TITLE_MAX, TITLE_MEMBERS, hasTitle, readTitles, titleOf, titleStage, ITEM_TYPES, LandMaker, WORLDS, canRecolour, canRemake, coloursOf, recolouredOf, isParked, landOf, readLandCode, Mixer, readMixCode, LEVEL_MAX_BYTES, MAX_ITEMS_PER_AREA, MAX_OBJECTS_PER_AREA, OBJECT_TYPES, copyBehaviour, isSpawnedType, isSpecterLand, objectType, MAX_MONKEYS_PER_AREA, MONKEY_DESC_MAX, MONKEY_NAME_MAX, MONKEY_CLOTHES, MonkeyClothes, MonkeyGear, monkeyDress, usualGear, usualTemper, TEMPER_RANGE, MAGIC_TIM, PsxExe, STAGE_NAMES, Vram,
-  ALWAYS_LOADED_MEMBER, SMALL_MODELS_MEMBER, MONKEY_FACING, MONKEY_PICTURES_MEMBER, applyLevelEdits, isJake, monkeyMesh, parseMonkeyExtras, parsePickupModels, pickupMesh, robotMesh, applyTextureOverrides, objectMesh, objectStand, canImportModel, groundLooks, objectBarrier, objectKinds, skyPieces, uploadedVram, binFromCue, buildLevelMesh, collisionBatches, compileLevel, TERRAIN_TPAGE, encodePng, findFile, fingerprint, freshLevelEdits, itemType, parseLevel, parsePack, readAreas, readIso, roomName, roomUsage, sectionsEnd,
+  ALWAYS_LOADED_MEMBER, SMALL_MODELS_MEMBER, MONKEY_FACING, MONKEY_PICTURES_MEMBER, applyLevelEdits, isJake, monkeyMesh, parseMonkeyExtras, parsePickupModels, pickupMesh, robotMesh, applyTextureOverrides, objectMesh, objectStand, canImportModel, groundLooks, objectBarrier, objectKinds, skyPieces, spikeMesh, uploadedVram, binFromCue, buildLevelMesh, collisionBatches, compileLevel, TERRAIN_TPAGE, encodePng, findFile, fingerprint, freshLevelEdits, itemType, parseLevel, parsePack, readAreas, readIso, roomName, roomUsage, sectionsEnd,
   HINT_ROBOTS, HINT_TEXT_BYTES, HINT_TEXT_MEMBER, MAX_HINTS_PER_AREA, decodeHintText, hintFontAtlas, readHandlers, readRobotModels, ROBOT_MODEL_ROOMS,
   parseStageTable, readMember, recordRgba, STAGE_TABLE_MEMBER, type AreaEntry, type Fingerprint, type Landed, type AssetRoom, type GroundLook, type Level, type LevelEdit as CoreLevelEdit, type MeshBatch, type CompactBatch, type PackRecord,
 } from '@aee/core';
@@ -13,7 +13,7 @@ import type { HintInfo, HintRobotKind, AreaScene, AreaSummary, CollisionBatch as
 export type TextureOverrideSource = (member?: number) => { member: number; record: number; png: Uint8Array }[];
 
 const toSceneBatch = (b: MeshBatch): SceneBatchOut => ({
-  key: b.key, positions: b.positions, colors: b.colors, uvs: b.uvs, owners: b.owners, texture: b.page?.rgba, sky: b.sky,
+  key: b.key, positions: b.positions, colors: b.colors, uvs: b.uvs, owners: b.owners, texture: b.page?.rgba, sky: b.sky, blend: b.blend,
 });
 
 const dataUrl = (w: number, h: number, rgba: Uint8Array) => `data:image/png;base64,${Buffer.from(encodePng(w, h, rgba)).toString('base64')}`;
@@ -350,7 +350,7 @@ export class GameSession {
 
   objectModel(areaId: number, model: ModelId): SceneBatchOut[] {
     return this.modelMesh(this.level(areaId), model, this.vram(areaId, true)).map((b, i) => ({
-      key: String(i), positions: b.positions, colors: b.colors, uvs: b.uvs, normals: b.normals, owners: new Int32Array(0), sky: false, semi: b.semi,
+      key: String(i), positions: b.positions, colors: b.colors, uvs: b.uvs, normals: b.normals, owners: new Int32Array(0), sky: false, blend: b.blend,
       ...(b.picture ? { texture: b.picture.rgba, textureSize: [b.picture.width, b.picture.height] } : {}),
     }));
   }
@@ -359,6 +359,7 @@ export class GameSession {
     if (typeof model === 'number') return objectMesh(level, model, vram);
     if (model.startsWith('robot-')) return robotMesh(HINT_ROBOTS.indexOf(model.slice('robot-'.length) as HintRobotKind), this.hintRobotModels(), vram);
     this.smallModels ??= readMember(this.img, this.hed, SMALL_MODELS_MEMBER);
+    if (model === 'spike') return spikeMesh(this.smallModels, vram);
     if (model.startsWith('pickup')) return pickupMesh(Number(model.slice('pickup'.length)), parsePickupModels(this.smallModels), vram);
     const [slot, clothes, gear] = model.slice('monkey'.length).split('/');
     const dress = clothes === undefined ? undefined : { clothes: clothes as MonkeyClothes, gear: gear.split('+').filter(Boolean) as MonkeyGear[] };
@@ -447,12 +448,14 @@ function markers(areaId: number, L: Level, areas: AreaEntry[], hintText: (n: num
   for (const s of L.starts) {
     out.push({
       id: `start-${s.index}`, kind: 'start', target: { kind: 'start', index: s.index }, label: `Player start ${s.index + 1}`, pos: s.pos,
+      look: 'spike', facing: Math.round(Math.atan2(s.dir[0], s.dir[2]) * 180 / Math.PI), ...(s.index ? { alternative: true } : {}),
       props: { Entrance: s.index + 1 }, advanced: { 'File offset': hex(s.offset, 4), Facing: s.dir.join(', ') },
     });
   }
   for (const e of L.exits) {
     out.push({
       id: `exit-${e.index}`, kind: 'exit', target: { kind: 'exit', index: e.index }, label: `Exit ${e.index + 1}`, pos: e.pos,
+      ...(e.type === 3 ? {} : { reach: e.type === 0 ? [e.half[0]] as [number] : e.half }),
       props: { 'Leads to': roomName(areas, e.toArea), 'Arrives at': `Player start ${e.toStart + 1}`, ...(e.type === 3 ? { Opens: 'By an event in the level, not by touch' } : {}) },
       advanced: { 'Leads to area': hex(e.toArea), 'File offset': hex(e.offset, 4), Type: e.type, 'Half size': e.half.join(', ') },
     });

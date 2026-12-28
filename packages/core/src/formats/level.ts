@@ -75,6 +75,8 @@ export interface CollisionVolume {
   zoneType: number;
   attr: number;
   flags: number;
+  /** Usually the position again; the other end for things that go to and fro (shape 0x52); for curved ramps see collision.ts. */
+  home: Vec3;
 }
 
 export interface Collision {
@@ -207,7 +209,7 @@ export function parseLevel(b: Uint8Array): Level {
     volumes.push({
       offset: o, pos: vec16(o), p: [s16(o + 6), s16(o + 8), s16(o + 10)], instance: s16(o + 0xe),
       shape: w10 & 0xff, rot: (w10 >> 10) & 3, cls: w10 >> 12, kind: w12 & 0xff, zoneType: w12 >> 8,
-      attr: u16(o + 0x14), flags: u16(o + 0x18),
+      attr: u16(o + 0x14), flags: u16(o + 0x18), home: vec16(o + 0x24),
     });
   }
   const collision: Collision = { w: cw, h: ch, origin: [-cw * 256, -ch * 256], cells, records, volumes };

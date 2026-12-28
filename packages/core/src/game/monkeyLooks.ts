@@ -3,9 +3,9 @@
  * (normal, winter jacket, suit, stadium) and motions. The colour of a monkey's clothes, its face and
  * what it carries come from its profile; faces and gear are small models that are always loaded.
  */
-import { Level, Vec3 } from '../formats/level.js';
+import { Level } from '../formats/level.js';
 import { MeshBatch, meshOf } from '../formats/levelMesh.js';
-import { CompactBatch, ObjectModel, ObjectMotions, PartPose, SmallModel, compactMesh, parseObjectModel, parseSmallModels, poseObject, posedPoints } from '../formats/objectModel.js';
+import { CompactBatch, ObjectModel, ObjectMotions, SmallModel, compactMesh, onPart, parseBodyFrames, parseObjectModel, parseSmallModels, poseObject, posedPoints } from '../formats/objectModel.js';
 import { Vram } from '../formats/texturePack.js';
 import { MonkeyDress, monkeyProfile } from './monkeyDress.js';
 
@@ -37,22 +37,13 @@ export function parseMonkeyModel(level: Level): { model: ObjectModel; motions: M
   const [modelAt, clipsAt, clipsEnd, framesAt, framesEnd] = [0x10, 0x14, 0x1c, 0x20, 0x24].map(u32);
   if (u32(0) !== 0x11 || !(modelAt < clipsAt && clipsAt < clipsEnd && clipsEnd < framesAt && framesAt < framesEnd && framesEnd <= s.size)) return undefined;
   const model = parseObjectModel(b.subarray(s.offset + modelAt, s.offset + clipsAt));
-  // A frame: one word unused, the place of the first part, then the turn of every part.
-  const per = model.parts.length + 2, count = Math.floor((framesEnd - framesAt) / 4 / per);
-  const channels = [{ part: 1, kind: 1, word: 2 }, { part: 1, kind: 2, word: 1 }, ...model.parts.slice(1).map((_, i) => ({ part: i + 2, kind: 1, word: i + 3 }))];
   const clips: ObjectMotions['clips'] = [], timing: MonkeyMotions['timing'] = [];
   for (let o = clipsAt; o < clipsEnd; o += 8) {
     const [first, last, step, stored] = [0, 2, 4, 6].map((k) => u16(o + k));
     timing.push({ first, last, step });
     clips.push({ first: stored, last: stored + Math.max(0, Math.floor((last - first) / (step || 1))) });
   }
-  return {
-    model,
-    motions: {
-      clips, timing, channels: channels.map(({ part, kind }) => ({ part, kind })),
-      frames: Uint32Array.from({ length: count * channels.length }, (_, i) => u32(framesAt + (Math.floor(i / channels.length) * per + channels[i % channels.length].word) * 4)),
-    },
-  };
+  return { model, motions: { clips, timing, ...parseBodyFrames(b.subarray(s.offset + framesAt, s.offset + framesEnd), model.parts.length) } };
 }
 
 /** In the two stadium rooms the "monkey" is Spike's rival Jake, who has a part more and comes with his own face and colours. */
@@ -86,5 +77,3 @@ export function monkeyMesh(level: Level, slot: number, extras: SmallModel[], vra
   }
   return compactMesh(batches);
 }
-
-const onPart = ({ m, t }: PartPose, [x, y, z]: Vec3) => [0, 1, 2].map((r) => m[r * 3] * x + m[r * 3 + 1] * y + m[r * 3 + 2] * z + t[r]) as Vec3;

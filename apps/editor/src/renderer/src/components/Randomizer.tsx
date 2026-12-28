@@ -88,7 +88,7 @@ function RandomizerWindow() {
             {(Object.keys(SCOPES) as Scope[]).map((s) => <option key={s} value={s} disabled={s !== 'game' && areaId === null}>{SCOPES[s]}{s === 'level' && areaId !== null ? ` (${stageLabel(game, areaId)})` : ''}</option>)}
           </select></label>
           <label>Code <input className={`mix-code ${error ? 'bad' : ''}`} value={typed ?? code} spellCheck={false} maxLength={12} disabled={busy} aria-label="Mix code" onChange={(e) => type(e.target.value)} onBlur={() => { setTyped(null); if (typed !== null) setError(null); }} /></label>
-          <button className="small-btn" disabled={busy} onClick={() => { setTyped(null); setError(null); setDone(null); setMix({ ...mix, seed: randomSeed() }); }}>🎲 New code</button>
+          <button className="small-btn" disabled={busy} onClick={() => { setTyped(null); setError(null); setDone(null); setMix({ seed: randomSeed(), parts: mix.parts }); }}>🎲 New code</button>
         </div>
         {kept.length > 0 && !done && (
           <p className="mix-note">{kept.length === 1 ? `${roomLabel(game, kept[0])} stays as it is: ${landIn(edits, kept[0]) ? 'it is a random level' : 'you changed it yourself'}.` : `${kept.length} rooms stay as they are, because they are random levels or you changed them yourself.`}</p>

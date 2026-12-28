@@ -1,5 +1,5 @@
 import { hasGround } from '../formats/terrain.js';
-import { isCurved, isLedge, collSurface, volumeSurface } from '../formats/collision.js';
+import { TUBE_WALL, collSurface, isCurved, isLedge, isTube, volumeSolids } from '../formats/collision.js';
 import type { CollisionVolume, Level, Vec3 } from '../formats/level.js';
 
 /** Something solid above a point of the map. Heights count upwards here, unlike in the game's data. */
@@ -24,20 +24,24 @@ const AFLOAT = 100;
 
 /**
  * Says whether Spike can walk somewhere, from the collision data of a room alone. Meant to be on the
- * safe side: curved walls, moving platforms, slides and harmful ground all count as no way through.
+ * safe side: moving platforms, slides and harmful ground all count as no way through.
  */
 export class Footing {
-  private volumes: { v: CollisionVolume; height: ((lx: number, lz: number) => number | null) | null }[];
+  private volumes: { v: CollisionVolume; solids: (lx: number, lz: number) => [number, number][]; bad: boolean; more: number }[];
   private water: CollisionVolume[];
   private harm: CollisionVolume[];
 
   /**
    * @param unseen whether ground counts that is not drawn. It carries Spike all the same, unless it is a hole.
    * Mixes leave it out: nobody should have to look for a monkey across an invisible floor, and old codes stay as they are.
+   * @param curves whether curved ramps and tubes can be walked. Codes made before they were understood took them for obstacles.
    */
-  constructor(private level: Level, private unseen = false) {
+  constructor(private level: Level, private unseen = false, curves = true) {
     const all = level.collision.volumes, off = (v: CollisionVolume) => (v.flags & 0x8000) !== 0;
-    this.volumes = all.filter((v) => !off(v)).map((v) => ({ v, height: volumeSurface(v) }));
+    this.volumes = all.filter((v) => !off(v)).map((v) => {
+      const block = !curves && v.cls === 3 && isCurved(v.shape);
+      return { v, solids: block ? () => [[0, v.p[1]]] : volumeSolids(v), bad: block || v.kind !== 0 || slippery(v.attr), more: !block && isTube(v.shape) ? TUBE_WALL : 0 };
+    });
     this.water = all.filter((v) => v.kind === 9 && off(v) && v.zoneType === 1);
     this.harm = all.filter((v) => v.kind === 9 && off(v) && v.attr & 1);
   }
@@ -109,17 +113,16 @@ export class Footing {
       const lx = Math.round(x - c.origin[0] - cx * 512 - 256), lz = Math.round(z - c.origin[1] - cz * 512 - 256);
       for (let i = c.cells[cz * c.w + cx], guard = 0; i >= 0 && i < c.records.length && guard < 256; i = c.records[i].next, guard++) {
         const r = c.records[i], bottom = r.cy * 512, attr = r.p[3] & 0xffff;
-        // An invisible barrier along a ledge line, and curved walls: nothing gets through here.
+        // An invisible barrier along a ledge line (curved shapes never stand in the grid): nothing gets through here.
         if (isCurved(r.shape) || (isLedge(r.shape) && attr & 0x8000)) { out.push({ bottom, top: bottom + Math.max(r.p[1], 512), bad: true }); continue; }
         const h = isLedge(r.shape) ? null : collSurface(r.shape, r.p, lx, lz);
         if (h !== null) out.push({ bottom, top: bottom + h, bad: slippery(attr) });
       }
     }
-    for (const { v, height } of this.volumes) {
+    for (const { v, solids, bad, more } of this.volumes) {
       const lx = Math.round(x - v.pos[0]), lz = Math.round(z - v.pos[2]);
-      if (Math.abs(lx) > v.p[0] || Math.abs(lz) > Math.max(v.p[2], v.cls === 3 || v.cls === 9 ? v.p[0] : 0)) continue;
-      const h = height ? height(lx, lz) : v.p[1];
-      if (h !== null) out.push({ bottom: -v.pos[1], top: -v.pos[1] + h, bad: !height || v.kind !== 0 || slippery(v.attr) });
+      if (Math.abs(lx) > v.p[0] + more || Math.abs(lz) > Math.max(v.p[2], v.cls === 3 || v.cls === 9 ? v.p[0] : 0) + more) continue;
+      for (const [from, to] of solids(lx, lz)) out.push({ bottom: -v.pos[1] + from, top: -v.pos[1] + to, bad });
     }
     const g = this.ground(x, z);
     if (g !== undefined) out.push({ bottom: -Infinity, top: g, bad: slippery(this.cell(x, z)! >>> 16) || (this.unseen && this.steep(x, z)) });

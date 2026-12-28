@@ -3,7 +3,7 @@
  * parts; a motion turns, moves and stretches each part, one set of values per frame.
  */
 import { Poly, Vec3, parsePolys } from './level.js';
-import { MeshBatch, meshOf } from './levelMesh.js';
+import { Blend, MeshBatch, meshOf } from './levelMesh.js';
 import { Vram } from './texturePack.js';
 
 export interface ObjectPart {
@@ -28,7 +28,7 @@ export interface ObjectModel {
 export function parseObjectModel(b: Uint8Array): ObjectModel {
   const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
   const u16 = (o: number) => v.getUint16(o, true), vec = (o: number): Vec3 => [v.getInt16(o, true), v.getInt16(o + 2, true), v.getInt16(o + 4, true)];
-  const nParts = u16(4), nVerts = u16(6), nColors = u16(8), stride = u16(10) ? 16 : 8;
+  const nParts = u16(4), nVerts = u16(6), nColors = u16(8);
   const partsAt = 12 + nColors * 4, vertsAt = partsAt + nParts * 12;
   return {
     colors: Array.from({ length: nColors }, (_, i) => [b[12 + i * 4], b[13 + i * 4], b[14 + i * 4]]),
@@ -36,8 +36,9 @@ export function parseObjectModel(b: Uint8Array): ObjectModel {
       const o = partsAt + i * 12;
       return { count: u16(o), first: u16(o + 2), at: vec(o + 4), parent: u16(o + 10) };
     }),
-    verts: Array.from({ length: nVerts }, (_, i) => vec(vertsAt + i * stride)),
-    polys: parsePolys(b, v, vertsAt + nVerts * stride),
+    verts: Array.from({ length: nVerts }, (_, i) => vec(vertsAt + i * 8)),
+    // Spike also has which way the surface looks at each point, behind all points.
+    polys: parsePolys(b, v, vertsAt + nVerts * (u16(10) ? 16 : 8)),
   };
 }
 
@@ -65,6 +66,19 @@ export function parseFrames(b: Uint8Array): Omit<ObjectMotions, 'clips'> {
   return {
     channels: Array.from({ length: words }, (_, i) => ({ part: b[4 + i * 4], kind: b[6 + i * 4] })),
     frames: Uint32Array.from({ length: words ? Math.floor((b.length - data) / 4 / words) * words : 0 }, (_, i) => v.getUint32(data + i * 4, true)),
+  };
+}
+
+/**
+ * Frames of a monkey or of Spike: no header, `parts + 2` words each. One word unused, the place of
+ * the first part, then the turn of every part.
+ */
+export function parseBodyFrames(b: Uint8Array, parts: number): Omit<ObjectMotions, 'clips'> {
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength), per = parts + 2, count = Math.floor(b.length / 4 / per);
+  const channels = [{ part: 1, kind: 1, word: 2 }, { part: 1, kind: 2, word: 1 }, ...Array.from({ length: parts - 1 }, (_, i) => ({ part: i + 2, kind: 1, word: i + 3 }))];
+  return {
+    channels: channels.map(({ part, kind }) => ({ part, kind })),
+    frames: Uint32Array.from({ length: count * channels.length }, (_, i) => v.getUint32((Math.floor(i / channels.length) * per + channels[i % channels.length].word) * 4, true)),
   };
 }
 
@@ -128,6 +142,9 @@ export function poseObject(model: ObjectModel, motions: ObjectMotions, frame: nu
   return poses;
 }
 
+/** A point of something that hangs on a part. */
+export const onPart = (pose: PartPose, p: Vec3): Vec3 => moved(pose, p);
+
 /** The model's points in a frame, relative to the object. */
 export function posedPoints(model: ObjectModel, poses: PartPose[]): Vec3[] {
   const out = model.verts.map((p) => p);
@@ -148,7 +165,8 @@ export interface CompactBatch {
   colors: Float32Array;
   uvs?: Float32Array;
   picture?: { width: number; height: number; rgba: Uint8Array };
-  semi: boolean;
+  /** Half transparent (see MeshBatch). */
+  blend?: Blend;
   /**
    * Drawn as polished metal: which way the surface looks at each corner. `picture` is then what it
    * mirrors, by where a point looks as seen from the viewer: the middle = straight at them, the edge = sideways.
@@ -157,7 +175,7 @@ export interface CompactBatch {
 }
 
 /**
- * The same triangles in at most four batches: with and without picture, solid and half transparent.
+ * The same triangles in few batches: with and without picture, solid and by kind of transparency.
  * An object uses small corners of many 256 × 256 pages; here they share one picture.
  */
 export function compactMesh(batches: MeshBatch[]): CompactBatch[] {
@@ -167,9 +185,9 @@ export function compactMesh(batches: MeshBatch[]): CompactBatch[] {
     of.reduce((at, b) => { all.set(b[field]!, at); return at + b[field]!.length; }, 0);
     return all;
   };
-  for (const semi of [false, true]) {
-    const mine = batches.filter((b) => !!b.semi === semi), flat = mine.filter((b) => !b.page), textured = mine.filter((b) => b.page);
-    if (flat.length) out.push({ positions: join(flat, 'positions'), colors: join(flat, 'colors'), semi });
+  for (const blend of [undefined, 0, 1, 2, 3] as const) {
+    const mine = batches.filter((b) => b.blend === blend), glass = blend === undefined ? {} : { blend }, flat = mine.filter((b) => !b.page), textured = mine.filter((b) => b.page);
+    if (flat.length) out.push({ positions: join(flat, 'positions'), colors: join(flat, 'colors'), ...glass });
     if (!textured.length) continue;
     // Texture coordinates point at the middle of a texel.
     const cuts = textured.map((b) => {
@@ -200,7 +218,7 @@ export function compactMesh(batches: MeshBatch[]): CompactBatch[] {
       }
     }
     const of = cuts.map((c) => c.b);
-    out.push({ positions: join(of, 'positions'), colors: join(of, 'colors'), uvs, picture: { width: 256, height, rgba }, semi });
+    out.push({ positions: join(of, 'positions'), colors: join(of, 'colors'), uvs, picture: { width: 256, height, rgba }, ...glass });
   }
   return out;
 }

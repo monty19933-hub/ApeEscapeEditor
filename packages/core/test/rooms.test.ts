@@ -10,7 +10,8 @@ import { STAGE_TABLE_MEMBER, applyStageEdits, isSpecterLand, parseStageTable } f
 import { isSkyType, parseLevel } from '../src/formats/level.js';
 import { buildLevelMesh } from '../src/formats/levelMesh.js';
 import { Vram, parsePack } from '../src/formats/texturePack.js';
-import { collSurface, collisionTris, turnShape } from '../src/formats/collision.js';
+import { collSurface, collisionTris, homeAt, isCurve, isCurved, isTube, turnShape, volumeSolids } from '../src/formats/collision.js';
+import type { Vec3 } from '../src/formats/level.js';
 import { hiddenPos, LEVEL_MAX_BYTES, LevelEdit, MAX_OBJECTS_PER_AREA, spawnedObjectCount, applyLevelEdits, exitReach, freshLevelEdits, roomUsage } from '../src/project/levelEdits.js';
 import { Project } from '../src/project/project.js';
 import { compileOverrides } from '../src/build/build.js';
@@ -48,6 +49,13 @@ describe.skipIf(!haveSource)('every room', () => {
           for (let x = -v.p[0]; x <= v.p[0]; x += Math.max(16, v.p[0] / 4)) {
             for (let z = -v.p[2]; z <= v.p[2]; z += Math.max(16, v.p[2] / 4)) {
               const [rx, rz] = [[x, z], [z, -x], [-x, -z], [-z, x]][turn];
+              if (isCurved(v.shape)) {
+                const a = volumeSolids(v)(x, z).flat(), b = volumeSolids({ ...v, shape: to.shape, p: p as Vec3 })(rx, rz).flat();
+                expect(b.length, `shape ${v.shape} turn ${turn} at ${x},${z}`).toBe(a.length);
+                a.forEach((h, i) => expect(Math.abs(h - b[i])).toBeLessThanOrEqual(1));
+                checked++;
+                continue;
+              }
               const a = collSurface(v.shape, v.p, x, z), b = collSurface(to.shape, p, rx, rz);
               if (a === null || b === null) expect(a, `shape ${v.shape} turn ${turn}`).toBe(b);
               else expect(Math.abs(a - b), `shape ${v.shape} turn ${turn} at ${x},${z}`).toBeLessThanOrEqual(1); // rounding
@@ -58,8 +66,59 @@ describe.skipIf(!haveSource)('every room', () => {
       }
     }
     expect(checked).toBeGreaterThan(10000);
-    // Only curved walls, half-pipes and ledge lines are refused.
-    expect([...refused].sort((a, b) => a - b)).toEqual([0x46, 0x47, 0x48, 0x49, 0x4d, 0x52, 0x53, 0x54]);
+    // Only ledge lines are refused, and no scenery has any.
+    expect([...refused]).toEqual([0x4d]);
+    for (const { level } of rooms) for (const v of level.collision.volumes) if (v.instance >= 0) expect(refused.has(v.shape)).toBe(false);
+  });
+
+  it('knows curved ramps and tubes as the game does', () => {
+    // Worked out by the game's own function (0x8004DF38), run on these records.
+    const of = (area: number, index: number) => rooms.find((r) => r.area.id === area)!.level.collision.volumes[index];
+    const at = (area: number, index: number, x: number, z: number) => volumeSolids(of(area, index))(x, z);
+    const near = (got: [number, number][], want: number[]) => { expect(got.length, `${got}`).toBe(want.length ? want.length / 2 : 0); got.flat().forEach((h, i) => expect(Math.abs(h - want[i])).toBeLessThanOrEqual(8)); };
+    near(at(0x28, 49, -900, -900), [0, 1536]);
+    near(at(0x2a, 43, 0, 0), [0, 2432]);
+    near(at(0x2a, 43, 600, -700), [0, 2194]);
+    near(at(0x2a, 43, -1200, 1100), [0, 2799]);
+    near(at(0x33, 20, 0, 0), []);
+    near(at(0x33, 20, 1500, 1500), [0, 4494]);
+    near(at(0x37, 31, 0, 0), [-1280, -768, 768, 1280]);
+    near(at(0x37, 31, 1000, 700), [-1070, -315, 315, 1070]);
+    near(at(0x37, 31, 0, 900), [-909, 909]);
+    near(at(0x3b, 51, -1000, 500), [-1159, -219, 219, 1159]);
+    // Everything of them that is drawn lies on their surface or below it.
+    let ramps = 0, tubes = 0, marks = 0;
+    for (const { level } of rooms) level.collision.volumes.forEach((v, index) => {
+      if (!isCurved(v.shape)) return;
+      const mine = collisionTris(level, { terrain: false }).filter((t) => t.source.type === 'volume' && t.source.index === index);
+      expect(mine.length > 0).toBe(isCurve(v.shape) || isTube(v.shape));
+      if (isCurve(v.shape)) {
+        ramps++;
+        const ys = mine.flatMap((t) => t.tri.map((q) => v.pos[1] - q[1]));
+        expect([Math.min(...ys), Math.max(...ys)]).toEqual([0, Math.max(v.p[1], v.home[1])]);
+      } else if (isTube(v.shape)) tubes++;
+      else marks++;
+    });
+    expect([ramps, tubes, marks]).toEqual([79, 10, 14]);
+  });
+
+  it('moves curved ramps, and things that go to and fro, without changing them', () => {
+    let ramps = 0, marks = 0;
+    for (const { area, level } of rooms) {
+      level.collision.volumes.forEach((v, index) => {
+        if (!isCurved(v.shape) || isTube(v.shape)) return;
+        const by: Vec3 = [120, -64, 256], to = v.pos.map((c, k) => c + by[k]) as Vec3, linked = v.instance >= 0;
+        const edit = linked
+          ? { type: 'position', area: area.id, kind: 'instance', index: v.instance, pos: level.instances[v.instance].pos.map((c, k) => c + by[k]) as Vec3 }
+          : { type: 'position', area: area.id, kind: 'volume', index, pos: to };
+        const now = parseLevel(applyLevelEdits(level.bytes, level, [edit as LevelEdit])).collision.volumes[index];
+        expect([now.pos, now.p, now.shape]).toEqual([to, v.p, v.shape]);
+        if (isCurve(v.shape)) { ramps++; expect(now.home).toEqual(v.home); }
+        else { marks++; expect(now.home.map((c, k) => c - now.pos[k])).toEqual(v.home.map((c, k) => c - v.pos[k])); }
+        expect(now.home).toEqual(homeAt(v, to));
+      });
+    }
+    expect([ramps, marks]).toEqual([79, 14]);
   });
 
   it('removes solid pieces for good: the game puts a piece where its volume is', () => {

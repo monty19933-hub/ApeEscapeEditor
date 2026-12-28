@@ -29,6 +29,7 @@ export * from './game/monkeyDress.js';
 export * from './game/monkeyTemper.js';
 export * from './game/monkeyLooks.js';
 export * from './game/pickupLooks.js';
+export * from './game/spikeLooks.js';
 export * from './game/gimmickHandlers.js';
 export * from './game/robotModels.js';
 export * from './formats/textureMoves.js';

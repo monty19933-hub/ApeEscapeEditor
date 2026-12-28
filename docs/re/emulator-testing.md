@@ -152,6 +152,7 @@ Note: `00-disc-and-archive.md` says areas `0x61–0x65` have info `0xE0021`; the
 * Several runs at once need their own `AE_EMU_DIR` (a copy of `research/.emu`) and `AE_EMU_PORT`; three side by side work well.
 * A warp leaves item state of the previous room behind, so test pickups after booting straight into the room.
 * `gameplay.boot` closes its emulator when the start fails; after a successful boot, end with `try/finally: e.quit()`. Room 0x56 does not boot directly; warp there from 0x53.
+* **Jumps:** the game takes no R1 in the moment the left stick starts to move or changes from walking to running (measured 2026-12-27: height 0 in all 7 tries, against 370 units when standing or running for a while). Press R1 first and move the stick about 4 frames later, as `film.hop` does.
 * Stick input, walking and the Time Net are in `research/gameplay.py`; other gadgets are untested.
 * `set_buttons` overrides the real pad while patched.
 * Watchpoints unreliable; breakpoints slow the CPU (interpreter) while set.

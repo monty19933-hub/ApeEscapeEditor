@@ -163,7 +163,7 @@ export function Inspector() {
                 <button className="small-btn" onClick={act(st.duplicateSelection)} title={`Duplicate (${shortcut('D')})`}>Duplicate</button>
                 {marker.hint && !marker.addId && edits[`hint:${area.id}:hint:${marker.target.index}`] && <button className="small-btn" onClick={() => st.restore(marker)} title="Give it its original text, direction and behaviour back">Restore</button>}
                 {marker.kind === 'monkey' && !marker.addId && edits[`monkey:${area.id}:monkey:${marker.monkeyRow}`] && <button className="small-btn" onClick={() => st.restore(marker)} title="Give it its original name, clothes and weapons back">Restore</button>}
-                {(marker.hint || (marker.kind === 'geometry' && marker.addId)) && <button className="small-btn" onClick={st.turnSelection} title="Turn by 90° (R)">Rotate</button>}
+                {(marker.hint || ((marker.kind === 'geometry' || marker.kind === 'volume') && marker.addId)) && <button className="small-btn" onClick={st.turnSelection} title="Turn by 90° (R)">Rotate</button>}
                 <button className="small-btn danger" onClick={act(st.deleteSelection)} title={`Delete (${DELETE_KEY})`}>{marker.kind === 'volume' && !marker.addId ? 'Switch off' : 'Delete'}</button>
               </div>
             )}

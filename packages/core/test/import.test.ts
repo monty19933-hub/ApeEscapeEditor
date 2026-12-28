@@ -177,13 +177,48 @@ describe.skipIf(!haveSource)('things from other levels', () => {
     expect(roomUsage(L, [{ type: 'add', area: 1, kind: 'object', id: 'a', objectType: 0x28, from: 2, pos: [0, 0, 0] }], context(1)).problem).toMatch(/only has the program for it/);
   });
 
-  it('needs some of the scenery gone in the fullest rooms', () => {
-    const L = room(0x1d).level, L1 = room(1).level;
-    const size = (i: number) => L1.models[L1.instances[i].model].polys.length;
-    const piece = scenery(0x1d, 1, movable(L1).sort((a, b) => size(a) - size(b))[0], 'a');
-    expect(() => compile(0x1d, [piece])).toThrow(/too full.*Remove some of its own scenery/);
-    const big = L.instances.filter((i) => !skyPieces(L).includes(i.index)).sort((a, b) => L.models[b.model].polys.length - L.models[a.model].polys.length).slice(0, 12);
-    compile(0x1d, [...big.map((i): LevelEdit => ({ type: 'remove', area: 0x1d, kind: 'instance', index: i.index })), piece]);
+  it('makes place in full rooms by moving what stands behind the scenery', () => {
+    const full: number[] = [], L1 = room(1).level;
+    const size = (i: number) => modelExtent(L1.bytes, L1.models[L1.instances[i].model].offset).size;
+    const small = movable(L1).filter((i) => L1.models[L1.instances[i].model].polys.length > 3).sort((a, b) => size(a) - size(b)).slice(0, 6);
+    for (const { area: { id }, level: L } of rooms) {
+      if (id >= 0x57 || id === 1) continue;
+      const fits = (t: number, keepPlaces: boolean) => !roomUsage(L, [scenery(id, 1, t, 'a')], { ...context(id), keepPlaces }).problem;
+      if (small.some((t) => fits(t, true))) continue;
+      full.push(id);
+      // Some have little space for textures as well, so not every piece fits.
+      const pieces = small.filter((t) => fits(t, false)).slice(0, 1);
+      expect(pieces.length).toBe(1);
+      const c = compile(id, pieces.map((t) => scenery(id, 1, t, 'a'))), N = c.level, name = `room ${id.toString(16)}`;
+      expect(c.end).toBeLessThanOrEqual(LEVEL_MAX_BYTES);
+      // Everything the room had is still there, byte for byte; only its place may be another.
+      N.sections.forEach((s, i) => {
+        const was = L.sections[i];
+        expect(s.size, name).toBe(was.size);
+        if (i !== 3 && was.size) expect(Buffer.compare(c.bytes.subarray(s.offset, s.offset + s.size), L.bytes.subarray(was.offset, was.offset + was.size)), `${name}, section ${i}`).toBe(0);
+      });
+      expect(N.instances.slice(0, L.instances.length).map((i) => [i.model, i.pos])).toEqual(L.instances.map((i) => [i.model, i.pos]));
+      L.instances.forEach((i, k) => expect(modelExtent(N.bytes, N.models[N.instances[k].model].offset).size).toBe(modelExtent(L.bytes, L.models[i.model].offset).size));
+      pieces.forEach((t, k) => sameLook(L1.models[L1.instances[t].model], room(1).vram, N.models[N.instances[L.instances.length + k].model], c.vram, name));
+    }
+    expect(full.map((a) => a.toString(16))).toEqual(['9', 'b', '16', '17', '1d', '21', '23', '30', '35', '37', '47', '4b', '50', '51', '52', '53', '56']);
+  });
+
+  it('stops before a model is out of the game’s reach', () => {
+    // Behind the scenery of room 0x4A only 31 KB are within reach, but 102 KB of memory are left.
+    const L = room(0x4a).level, edits: LevelEdit[] = [];
+    let problem = '';
+    for (const from of [1, 0x2c, 0x10, 0x1f]) for (const t of movable(room(from).level)) {
+      const u = roomUsage(L, [...edits, scenery(0x4a, from, t, `${from}-${t}`)], context(0x4a));
+      if (/too full/.test(u.problem ?? '')) problem = u.problem!;
+      if (!u.problem) edits.push(scenery(0x4a, from, t, `${from}-${t}`));
+    }
+    expect(problem).toMatch(/too full for more models/);
+    const N = compile(0x4a, edits).level;
+    edits.forEach((e, k) => {
+      const { from, template } = e as unknown as { from: number; template: number }, D = room(from).level;
+      expect(N.models[N.instances[L.instances.length + k].model].polys.length).toBe(D.models[D.instances[template].model].polys.length);
+    });
   });
 
   it('says so when it is too much', () => {

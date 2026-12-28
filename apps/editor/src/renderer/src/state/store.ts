@@ -67,7 +67,7 @@ const PICKUP_HOVER = 128;
 export const errorText = (e: unknown) => String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (\w*Error: )?/, '');
 
 /** A new monkey is a copy of the room's first one. */
-export const newMonkeyLook = (scene: AreaScene | null): MonkeyModelId => scene?.markers.find((m) => m.kind === 'monkey')?.look ?? 'monkey0';
+export const newMonkeyLook = (scene: AreaScene | null): MonkeyModelId => (scene?.markers.find((m) => m.kind === 'monkey')?.look as MonkeyModelId | undefined) ?? 'monkey0';
 
 /** A monkey as `own`, dressed as chosen. Nothing changes where monkeys have only one look. */
 function dressed(own: Pick<SceneMarker, 'look' | 'dress'>, e: MonkeyDress, game: LoadedGame | null): Pick<SceneMarker, 'look' | 'dress'> {
@@ -216,7 +216,7 @@ interface EditorState {
   /** Give an original hint robot its own text, kind and direction back. */
   /** Give an original hint robot or monkey back what it was in the game. */
   restore(m: SceneMarker): void;
-  setBox(id: string, change: { size?: Vec3; surface?: SurfaceName }): void;
+  setBox(id: string, change: { size?: Vec3; surface?: SurfaceName }, label?: string): void;
   setMonkeyText(m: SceneMarker, field: 'name' | 'description', text: string): void;
   /** Change the clothes or the gear of a monkey. */
   dressMonkey(m: SceneMarker, dress: MonkeyDress): void;
@@ -770,13 +770,13 @@ export const useEditor = create<EditorState>((set, get) => {
       if (m.kind === 'monkey') change('Restore monkey', monkeyKey(area, originalIndex(m)), undefined);
       else change('Restore hint robot', hintKey(area, m.target.index), undefined);
     },
-    setBox(id, { size, surface }) {
+    setBox(id, { size, surface }, label = 'Change collision box') {
       const area = get().areaId;
       const key = addKey(area ?? -1, 'volume', id);
       const before = get().edits[key] as AddVolumeEdit | undefined;
       if (!before) return;
       const clamped = size?.map((n) => Math.max(16, Math.min(16384, Math.round(n)))) as Vec3 | undefined;
-      change('Change collision box', key, { ...before, ...(clamped ? { size: clamped } : {}), ...(surface ? { surface } : {}) });
+      change(label, key, { ...before, ...(clamped ? { size: clamped } : {}), ...(surface ? { surface } : {}) });
     },
     setMonkeyText(m, field, text) {
       const { game } = get();
@@ -798,6 +798,7 @@ export const useEditor = create<EditorState>((set, get) => {
       const m = selected();
       if (m?.hint) get().setHint(m, { angle: (m.hint.angle + 1024) & 4095 }, 'Turn hint robot');
       else if (m?.kind === 'geometry' && m.addId) get().turnScenery(m.addId);
+      else if (m?.kind === 'volume' && m.addId && m.size) get().setBox(m.addId, { size: [m.size[2], m.size[1], m.size[0]] }, 'Rotate collision box');
     },
     turnScenery(id) {
       const key = addKey(get().areaId ?? -1, 'scenery', id);
@@ -1034,7 +1035,8 @@ export const useEditor = create<EditorState>((set, get) => {
       const own = m.addId && areaId !== null ? edits[addKey(areaId, ADD_KIND[m.kind]!, m.addId)] : undefined;
       if (m.kind === 'volume') {
         const size = m.size ?? [256, 256, 256];
-        get().addBox(m.surface ?? 'solid', [p[0] + size[0] * 2, p[1], p[2]], size);
+        // Beside its long side, so that the copy of a long wall is still in view.
+        get().addBox(m.surface ?? 'solid', size[0] <= size[2] ? [p[0] + size[0] * 2, p[1], p[2]] : [p[0], p[1], p[2] - size[2] * 2], size);
       } else if (m.kind === 'geometry') {
         if (m.sky) return 'The sky backdrop cannot be copied.';
         get().addScenery(m.template ?? m.target.index, beside, (own as AddSceneryEdit | undefined)?.turn, m.solid, m.from);

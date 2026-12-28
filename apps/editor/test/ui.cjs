@@ -407,6 +407,37 @@ const PARTS = {
   await room(2);
   await until('all models of the room', `!(${missing}).length`);
 
+  console.log('Ways in and out');
+  check('Spike stands where the level begins, and see-through where he comes back', await js(`const a=S().scene.markers.filter(m=>m.kind==='start');return a.every(m=>m.look==='spike')&&!a[0].alternative&&a[1].alternative&&S().models['2:spike'].length>0`));
+  check('water is see-through', await js(`return S().scene.batches.some(b=>b.blend===1&&b.uvs)`));
+  await room(1);
+  await until('all models of the room', `!(${missing}).length`);
+  // In Fossil Field a monkey sits on the stone where Spike comes back.
+  p = await lookAt('monkey-0-0', 80, 900);
+  await shot('start-and-monkey');
+  await click(p.x, p.y);
+  check('a monkey in the same place can be clicked', (await js(`return S().selection`)) === 'monkey-0-0', await js(`return S().selection`));
+  const [sx, sy, sz] = await thing('start-1');
+  await lookAt('monkey-0-0', 80, 900);
+  p = await project([sx + 145, sy - 32, sz + 145]);
+  await click(p.x, p.y);
+  check('so can the start, by its ring', (await js(`return S().selection`)) === 'start-1', await js(`return S().selection`));
+  await room(3);
+  const [ex, ey, ez] = await thing('exit-1');
+  const lookOut = async () => { await js(`S().select(null);window.__viewport.look([${ex},${ey - 1100},${ez - 3500}],[${ex},${ey},${ez - 500}])`); await sleep(500); return project([ex - 500, ey, ez - 1024]); };
+  p = await lookOut();
+  const view1 = await js(`return window.__viewport.view()`);
+  await drag(p.x, p.y, p.x + 50, p.y);
+  check('dragging across an exit turns the camera', JSON.stringify(await js(`return window.__viewport.view()`)) !== JSON.stringify(view1) && (await js(`return Object.keys(S().edits).length`)) === 0);
+  p = await lookOut();
+  await click(p.x, p.y);
+  await shot('exit');
+  check('a click anywhere on an exit selects it', (await js(`return S().selection`)) === 'exit-1', await js(`return S().selection`));
+  check('it says where it leads', /Exit 2 → Molten Lava, Room 3/.test(await js(`return document.querySelector('.marker-label')?.textContent??''`)));
+  await js(`S().select(null)`);
+  await room(2);
+  await until('all models of the room', `!(${missing}).length`);
+
   console.log('Parts of other objects');
   // Its record is there, but nothing stands in that spot in the game.
   p = await lookAt('object-4', 230);
@@ -550,6 +581,22 @@ const PARTS = {
   check('a selected box slides over the ground', near(b.pos, [box.pos[0] - 1500, 0, box.pos[2] + 900], 420) && b.pos[1] === box.pos[1] && b.size.join() === box.size.join(), b.pos);
   check('…on the grid', b.pos[0] % 64 === 0 && b.pos[2] % 64 === 0, b.pos);
   check('…and the camera stays', JSON.stringify(await view()) === JSON.stringify(v0));
+  // Boxes are pushed into rocks: they must not climb onto what lies under the mouse.
+  await js(`S().addScenery(37,[0,-1536,1800]);window.__rock=S().selection;S().select('volume-new-${box.id}')`);
+  await sleep(500);
+  const rock = await js(`const m=window.__markers().find(m=>m.id===window.__rock);return S().markerPos(m)`);
+  from = await at([b.pos[0] - 128, b.pos[1] - b.size[1], b.pos[2] - 128]);
+  to = await at([rock[0] - 128, b.pos[1] - b.size[1], rock[2] - 128]);
+  await drag(from.x, from.y, to.x, to.y);
+  const pushed = await boxNow();
+  check('a box can be pushed into scenery', near(pushed.pos, rock, 420) && pushed.pos[1] === b.pos[1], { rock, pos: pushed.pos });
+  await js(`S().setBox('${box.id}',{size:[2000,256,128]});S().turnSelection()`);
+  check('Rotate turns a box', (await boxNow()).size.join() === '128,256,2000', (await boxNow()).size);
+  await js(`S().turnSelection();S().duplicateSelection()`);
+  const twin = await last();
+  check('the copy of a long wall lies beside it', twin.id !== box.id && twin.size.join() === '2000,256,128' && twin.pos[0] === pushed.pos[0] && twin.pos[2] === pushed.pos[2] - 256, twin);
+  await js(`for(let i=0;i<6;i++)S().undo()`);
+  check('…and undo takes all that back', JSON.stringify(await boxNow()) === JSON.stringify(b));
   await js(`S().select(null)`);
   await sleep(100);
   const p0 = await js(`return S().edits['add:1:item:${e.id}'].pos`);
@@ -570,6 +617,17 @@ const PARTS = {
   await sleep(150);
   const up = await js(`return S().edits['add:1:item:${e.id}'].pos`);
   check('Shift lifts it straight up', up[1] < p[1] - 200 && up[0] === p[0] && up[2] === p[2], { p, up });
+  // It follows the mouse, and does so at every step.
+  const high = await at([up[0], up[1] - 700, up[2]]), low = await at(up);
+  send({ type: 'mouseMove', x: low.x, y: low.y });
+  await sleep(60);
+  send({ type: 'mouseDown', x: low.x, y: low.y, button: 'left', clickCount: 1, modifiers: ['shift'] });
+  const heights = [];
+  for (let i = 1; i <= 10; i++) { send({ type: 'mouseMove', x: Math.round(low.x + ((high.x - low.x) * i) / 10), y: Math.round(low.y + ((high.y - low.y) * i) / 10), button: 'left', modifiers: ['leftButtonDown', 'shift'] }); await sleep(40); heights.push((await js(`return S().edits['add:1:item:${e.id}'].pos`))[1]); }
+  send({ type: 'mouseUp', x: high.x, y: high.y, button: 'left', clickCount: 1, modifiers: ['shift'] });
+  await sleep(150);
+  check('…as far as the mouse goes, without jumping back', Math.abs(up[1] - 700 - heights.at(-1)) <= 64 && heights.every((h, i) => !i || h <= heights[i - 1]), { from: up[1], heights });
+  await js(`S().undo()`);
   // Esc puts it back.
   n = await steps();
   from = await handle(up);

@@ -10,7 +10,8 @@ import { DELETE_KEY, isTyping } from '../keys';
 import { batchMaterial, dropMaterial } from './pieces';
 import { AxisGizmo } from './AxisGizmo';
 import { ModelLabel, ObjectModel, facingOf, modelSphere, useObjectModel } from './models';
-import { BoxHandles, DragTool, Ghost, picker, type MouseRole } from './dragging';
+import { BoxHandles, DragTool, Ghost, meant, picker, type MouseRole } from './dragging';
+import { ExitGate, StartMark } from './gateways';
 import { BOX_COLOR, GAME_TO_WORLD, MARKER_STYLE, WORLD_SCALE, gizmoDone, gizmoGone, gizmoStart, justDragged, setGizmo, toGame, toWorld } from './space';
 
 /** WASD/QE fly movement layered on top of orbit controls (hold Shift to go faster). */
@@ -437,7 +438,13 @@ function Level({ scene }: { scene: AreaScene }) {
 /** Records of model parts put nothing into the level themselves. */
 const usePartOnly = (m: SceneMarker) => useEditor((s) => m.objectType !== undefined && !s.game?.objectTypes.find((t) => t.id === m.objectType)?.spawned);
 
-function Marker({ m, selected, onSelect }: { m: SceneMarker; selected: boolean; onSelect(): void }) {
+/** Whether something else stands where Spike arrives, as the monkeys do beside many of his places. */
+const isShared = (m: SceneMarker, all: SceneMarker[]) => {
+  const { markerPos } = useEditor.getState(), at = markerPos(m);
+  return all.some((o) => (o.kind === 'monkey' || o.kind === 'object' || o.kind === 'item' || o.kind === 'hint') && markerPos(o).every((c, k) => Math.abs(c - at[k]) < (k === 1 ? 400 : 250)));
+};
+
+function Marker({ m, selected, shared, onSelect }: { m: SceneMarker; selected: boolean; shared?: boolean; onSelect(): void }) {
   const style = MARKER_STYLE[m.kind];
   useEditor((s) => s.edits); // its position may have changed
   const pos = useEditor.getState().markerPos(m), p = toWorld(pos);
@@ -445,15 +452,19 @@ function Marker({ m, selected, onSelect }: { m: SceneMarker; selected: boolean; 
   const advanced = useEditor((s) => s.advanced);
   const click = (e: ThreeEvent<MouseEvent>) => {
     if (useEditor.getState().placing !== null) return; // meant for the spot behind it
+    if (meant(e.intersections)?.object !== e.object) return;
     e.stopPropagation();
     if (isRealClick(e)) onSelect();
   };
   // Nothing stands there in the game.
   if (part && !advanced && !selected) return null;
+  const role: MouseRole = { thing: () => m.id };
+  if (m.kind === 'exit') return <ExitGate m={m} at={pos} selected={selected} role={role} onClick={click} />;
   if (model.length) {
     return (
       <>
-        <ObjectModel model={model} at={pos} up={m.up} facing={facingOf(m)} faded={m.alternative && !selected} selected={selected} role={{ thing: () => m.id }} onClick={click} />
+        {m.kind === 'start' && <StartMark at={pos} facing={m.facing ?? 0} selected={selected} role={role} onClick={click} />}
+        <ObjectModel model={model} at={pos} up={m.up} facing={facingOf(m)} faded={shared || (m.alternative && !selected)} aside={shared} selected={selected && !shared} role={role} onClick={click} />
         {selected && <ModelLabel model={model} at={pos} up={m.up} text={`${style.icon} ${m.label}`} />}
       </>
     );
@@ -485,10 +496,11 @@ function Markers() {
   const selection = useEditor((s) => s.selection);
   const select = useEditor((s) => s.select);
   const markers = useMarkers();
+  useEditor((s) => s.edits); // what stands together may have changed
   return (
     <>
       {markers.filter((m) => m.kind !== 'geometry' && layers[MARKER_STYLE[m.kind].layer]).map((m) => (
-        <Marker key={m.id} m={m} selected={selection === m.id} onSelect={() => select(m.id)} />
+        <Marker key={m.id} m={m} selected={selection === m.id} shared={m.kind === 'start' && isShared(m, markers)} onSelect={() => select(m.id)} />
       ))}
     </>
   );
@@ -546,6 +558,7 @@ function CameraRig({ scene }: { scene: AreaScene | null }) {
         oc?.target.copy(toWorld(at));
         oc?.update();
       },
+      thing: (x: number, y: number) => picker?.thing(x, y) ?? null,
       view: () => ({ from: toGame(camera.position), at: toGame((controls as unknown as OrbitImpl).target) }),
     };
   }, [camera, controls, gl]);

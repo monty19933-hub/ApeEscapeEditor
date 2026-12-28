@@ -29,7 +29,7 @@ export function pickupMesh(type: number, models: SmallModel[], vram: Vram): Comp
   const corners = m.polys.flatMap(({ v }) => (v.length === 4 ? [v[0], v[2], v[1], v[1], v[2], v[3]] : [v[0], v[2], v[1]]));
   const flat = (of: Vec3[], scale = 1) => new Float32Array(corners.flatMap((i) => of[i].map((x) => x * scale)));
   const positions = flat(m.verts);
-  return [{ positions, colors: new Float32Array(positions.length).fill(1), normals: flat(m.normals, 1 / 4096), picture: mirrored(vram), semi: false }];
+  return [{ positions, colors: new Float32Array(positions.length).fill(1), normals: flat(m.normals, 1 / 4096), picture: mirrored(vram) }];
 }
 
 /**
