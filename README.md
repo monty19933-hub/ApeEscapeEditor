@@ -41,7 +41,7 @@ To play what you build you need an emulator such as [DuckStation](https://www.du
 
 ![Drawing hills and water](docs/tutorial/images/16-draw-land.jpg)
 
-**New here?** [Make your own level](docs/tutorial/README.md) goes step by step. The films of it are attached to the [first release](https://github.com/monty19933-hub/ApeEscapeEditor/releases/tag/v1.0).
+**New here?** [Make your own level](docs/tutorial/README.md) goes step by step. The film of it is attached to [version 1.2](https://github.com/monty19933-hub/ApeEscapeEditor/releases/tag/v1.2).
 
 ## Good to know
 

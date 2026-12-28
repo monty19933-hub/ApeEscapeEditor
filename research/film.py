@@ -193,7 +193,7 @@ def climb(e, f, say):
     f.roll('Up the stone steps')
     g.walk_to(e, 700, -2350, steer=s, timeout=240, stop=False)      # around the robot
     g.walk_to(e, 400, -1500, steer=s, timeout=240, stop=False)
-    steps = ((-256, 2560, 0), (-256, 3072, 0), (-256, 3584, 0), (-256, 3990, 1))
+    steps = ((-256, 2560, 0), (-256, 3072, 0), (-256, 3584, 0), (-256, 3990, 0))
     for attempt in range(5):
         keep = len(f.pictures)
         say('walk', g.walk_to(e, -256, 1700, steer=s, timeout=240, stop=False))

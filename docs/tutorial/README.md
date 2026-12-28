@@ -1,8 +1,6 @@
 # Make your own level: Monkey Mesa
 
-This guide builds a small, complete level from nothing: stone steps up to a rock, palm trees, three monkeys, a trail of Energy Chips, and hint robots that say your own words. You can watch it being built and played in the film `monkey-mesa.mp4` on the [release page](https://github.com/monty19933-hub/ApeEscapeEditor/releases/tag/v1.0).
-
-The film and pictures were made before the editor drew monkeys, enemies, objects, pickups and hint robots as their real models: where they show a coloured diamond, you now see the thing itself.
+This guide builds a small, complete level from nothing: stone steps up to a rock, palm trees, three monkeys, a trail of Energy Chips, and hint robots that say your own words. You can watch it being built and played in the film `monkey-mesa.mp4` on the [release page](https://github.com/monty19933-hub/ApeEscapeEditor/releases/tag/v1.2).
 
 ![The finished level in the game](images/game-start.jpg)
 
@@ -10,8 +8,7 @@ The film and pictures were made before the editor drew monkeys, enemies, objects
 
 - Your original game is never changed. Everything goes into a project, and **Build** makes a separate, playable copy.
 - ⌘Z undoes any step (on Windows: Ctrl+Z, and Ctrl wherever this guide says ⌘). The project saves itself.
-- **Everything can be dragged with the mouse.** Drag a card from the library into the level and drop it where you want it. To move something, drag it in the level; hold **Shift** while dragging to raise or lower it. Scenery and boxes have to be selected with a click first, so that you do not move them by accident. **Esc** puts back what you are dragging. The exact numbers on the right are there if you want them, but you never need them.
-- The film was recorded before dragging existed, so it shows clicking and typed numbers. Both ways still work.
+- **Everything can be dragged with the mouse.** Drag a card from the library into the level and drop it where you want it. To move something, drag it in the level; hold **Shift** while dragging to raise or lower it. Scenery, boxes and exits have to be selected with a click first, so that you do not move them by accident. **Esc** puts back what you are dragging. The exact numbers on the right are there if you want them, but you never need them.
 - A level takes the place of a room of the game. Monkey Mesa replaces **Fossil Field**, the first level, so you reach it quickly. The level keeps its old name in the game's menus.
 
 ## 1. Open a room
@@ -19,6 +16,8 @@ The film and pictures were made before the editor drew monkeys, enemies, objects
 Open your game (**File → Open Game Image…**), then click **Fossil Field** in the list on the left. Look around: drag to turn, right-drag to move sideways, scroll to zoom, W A S D to fly.
 
 ![Fossil Field as it is in the original](images/01-open-level.jpg)
+
+**Spike** in a green ring shows where the level begins; the arrow is the direction he looks. A faint Spike shows a place where he comes in from another room or comes back to. A **blue box** with a door sign is an exit, as large as it is in the game. Click it to see where it leads.
 
 ## 2. Clear it
 
@@ -33,13 +32,13 @@ Click **Create fresh level…** on the right and confirm. The room is now a flat
 3. Drag the stone block (**Piece 40**) into the level. Dropped on a block, the next one stands on top of it. To place several, click the card instead, then click in the level with **Shift** held.
 4. Make three stacks in a row: one, two and three blocks high. Start with the farthest, so that nothing is in your way.
 
-A normal jump (R1) is enough for one block. Pressing R1 again in the air reaches higher, which the last step up to the rock needs.
+A normal jump (R1) is enough for each step, the last one up to the rock included.
 
 ![Three stacks of blocks](images/03-steps.jpg)
 
 ## 4. Add a rock
 
-Place **Piece 37**, press **Rotate** (or R) until its open corner fits around the highest step, and drag it to the right spot (or type an exact position on the right).
+Turn the view so that you see the spot beside the highest step. Drop **Piece 37** next to it, press **Rotate** (or R) three times until its open corner fits around the step, and drag it into place.
 
 ![The rock behind the steps](images/04-rock.jpg)
 
@@ -48,7 +47,7 @@ Place **Piece 37**, press **Rotate** (or R) until its open corner fits around th
 The rock is only scenery so far: Spike would walk through it. There are two ways to change that.
 
 - **Quick:** tick **Solid (Spike can stand on it)**. The piece gets one box around it. This is right for plain shapes, such as the palm trunks and the cliff below.
-- **Exact:** for a shape with a corner cut out, like this rock, use **Collision Boxes**. Drag in two **Solid boxes** and pull the handles on their sides and top until they cover the two arms of the rock.
+- **Exact:** for a shape with a corner cut out, like this rock, use **Collision Boxes**. Choose **Grid 256**, drop a **Solid box** beside the rock, pull the yellow handles on its sides and top until it is as large as one arm of the rock, and push it in. Boxes keep their height while you drag them, so they go into things instead of climbing on top. Do the same for the other arm.
 
 Boxes are orange in the editor and invisible in the game.
 
@@ -56,14 +55,14 @@ Boxes are orange in the editor and invisible in the game.
 
 ## 6. Close the edges
 
-Put a long, thin solid box along each side of the meadow and pull it to length with its handles. These are the numbers used here, if you prefer to type them:
+Look at the meadow from above and choose **Grid 1024**: large things are easier with large steps. Drop a **Solid box** at the back edge and pull it as long as the meadow and higher than Spike can jump. Then **Duplicate** it and drag the copy to the front. For the sides, duplicate once more and press **Rotate**. These are the numbers, if you prefer to type them:
 
 | Side | X | Z | Width | Tall | Depth |
 |---|---|---|---|---|---|
-| back | 0 | 4480 | 9216 | 2048 | 256 |
-| front | 0 | −4480 | 9216 | 2048 | 256 |
-| right | 4480 | 0 | 256 | 2048 | 9216 |
-| left | −4480 | 0 | 256 | 2048 | 9216 |
+| back | 0 | 4608 | 9216 | 2048 | 512 |
+| front | 0 | −4608 | 9216 | 2048 | 512 |
+| right | 4608 | 0 | 512 | 2048 | 9216 |
+| left | −4608 | 0 | 512 | 2048 | 9216 |
 
 If the boxes get in your way, hide them with **View → Added collision boxes**.
 
@@ -71,7 +70,7 @@ If the boxes get in your way, hide them with **View → Added collision boxes**.
 
 ## 7. Make it pretty
 
-A palm tree has two parts: the trunk (**Piece 13**, ticked as solid) and the leaves (**Piece 48**). Place the leaves next to the trunk, then drag them over it and lift them with **Shift** (or type the trunk's X and Z and the Height 2816). Add a few plants (**Piece 24**) and a landmark, here the cliff **Piece 6**.
+A palm tree has two parts: the trunk (**Piece 13**, ticked as solid) and the leaves (**Piece 48**). Back on **Grid 256**, drop the leaves next to the trunk, lift them with **Shift** to the height of its top, and drag them over it. Add a few plants (**Piece 24**): click the card, then click in the level with **Shift** held, as often as you like. A landmark, here the cliff **Piece 6**, helps to find one's way.
 
 ![The first palm tree](images/07-tree.jpg)
 
@@ -127,7 +126,7 @@ What to know:
 - **Not every enemy can move everywhere.** Many need a program that the game only loads in their own levels. The list only offers those that work in the room you are in.
 - **There is a limit.** The panel on the right shows how much space the level and its textures use. If something does not fit, the editor says so before building.
 - Water and lava stand still on a piece from another level.
-- Very full original rooms need some of their own scenery removed first. Cleared rooms have plenty of space.
+- Original rooms that are nearly full take less than others: from a few pieces up. Cleared rooms have plenty of space.
 
 ## 14. Or roll the dice
 
@@ -208,4 +207,4 @@ Click **Build & Play** to try the level in your emulator, or **Build** to only m
 
 **What was not tested:** leaving a room with new robots and coming back to it, and saving the game after clearing the level.
 
-**How this recording was made:** `apps/editor/tools/record-tutorial.cjs` works the real editor with mouse and keyboard; repeated steps run faster in the film. `research/film.py` films the built level in the emulator, in two parts (`climb` and `catch`). It uses a test player: Spike is placed next to the monkeys and the cookie robot, while the walking, jumps, swings and catches are the game's own. To record again, run `npm -w @aee/editor run build`, then `npm -w @aee/editor run record:tutorial`; that builds the level again as well. A project you have changed yourself is not overwritten.
+**How this recording was made:** `apps/editor/tools/record-tutorial.cjs` works the real editor with mouse and keyboard; repeated steps run faster in the film. `research/film.py` films the built level in the emulator, in two parts (`climb` and `catch`). It uses a test player: Spike is placed next to the monkeys and the cookie robot, while the walking, jumps, swings and catches are the game's own. To record again, run `npm -w @aee/editor run build`, then `npm -w @aee/editor run record:tutorial`; that builds the level again as well. `apps/editor/tools/join-films.sh` puts the parts together. A project you have changed yourself is not overwritten.
