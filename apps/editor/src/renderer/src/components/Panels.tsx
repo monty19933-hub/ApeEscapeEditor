@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ASSET_TABS, HINT_NAME, LAYERS, landIn, mixOf, roomMonkeys, changeCount, editKey, hex, hintCount, itemCount, modelOf, monkeyCount, newLevelName, newMonkeyLook, noExtra, objectCount, lookKey, roomLabel, stageLabel, stageMonkeys, useEditor, useMarkers, type Placing, type Tool } from '../state/store';
+import { ASSET_TABS, HINT_NAME, LAYERS, landIn, mixOf, roomMonkeys, changeCount, editKey, hex, hintCount, itemCount, modelOf, monkeyCount, newLevelName, orderOf, newMonkeyLook, noExtra, objectCount, lookKey, roomLabel, stageLabel, stageMonkeys, useEditor, useMarkers, type Placing, type Tool } from '../state/store';
 import type { AddVolumeEdit, AreaScene, AreaSummary, HintRobotKind, LookEdit, MarkerKind, ModelId, MonkeyClothes, MonkeyGear, MonkeyTrait, ObjectTypeInfo, SceneMarker, StageEdit, StageSummary, StyleColours, SurfaceName, TerrainEdit, Vec3 } from '@shared/api';
+import { isGameEdit, isOriginalOrder, LEVEL_ORDER } from '@aee/core/src/game/levelOrder';
 import { WORLDS } from '@aee/core/src/land/worlds';
 import { DELETE_KEY, shortcut } from '../keys';
 import { NumberField, TextField } from './Fields';
@@ -24,16 +25,25 @@ export function LevelBrowser() {
   const areaId = useEditor((s) => s.areaId);
   const selectArea = useEditor((s) => s.selectArea);
   const advanced = useEditor((s) => s.advanced);
+  const order = useEditor((s) => orderOf(s.edits));
   const [open, setOpen] = useState<Record<number, boolean>>({});
+  // Listed as they are played. The number is the world of the place.
+  const listed = useMemo(() => {
+    const by = new Map(game?.stages.map((s) => [s.stageNumber, s]));
+    return game?.stages.map((s) => ({ stage: by.get(order[LEVEL_ORDER.indexOf(s.stageNumber)]) ?? s, world: s.stageCode >>> 16 })) ?? [];
+  }, [game, order]);
   if (!game) return null;
   return (
     <aside className="panel left">
-      <div className="panel-title">Levels</div>
+      <div className="panel-title">Levels
+        <button className={`title-btn ${isOriginalOrder(order) ? '' : 'on'}`} title={isOriginalOrder(order) ? 'Change the order in which the levels are played' : 'The levels are in another order than in the original'} onClick={() => useEditor.getState().setOrderOpen(true)}>🔀 Order</button>
+      </div>
       <div className="scroll">
-        {game.stages.map((st) => (
+        {listed.map(({ stage: st, world }) => (
           <StageCard
             key={st.stageCode}
             stage={st}
+            world={world}
             open={open[st.stageCode] ?? false}
             onToggle={() => {
               setOpen((o) => ({ ...o, [st.stageCode]: !(o[st.stageCode] ?? false) }));
@@ -55,7 +65,7 @@ function stageTitle(st: StageSummary) {
 }
 
 function StageCard(props: {
-  stage: StageSummary; open: boolean; onToggle(): void;
+  stage: StageSummary; world: number; open: boolean; onToggle(): void;
   selected: number | null; onSelect(id: number): void; advanced: boolean;
 }) {
   const { stage, open } = props;
@@ -65,7 +75,7 @@ function StageCard(props: {
   return (
     <div className={`stage ${open ? 'open' : ''}`}>
       <button className="stage-head" onClick={props.onToggle}>
-        <span className="stage-badge">{stage.stageCode >>> 16}</span>
+        <span className="stage-badge">{props.world}</span>
         <span className="stage-name">
           {name ?? stageTitle(stage)}
           {name ? <span className="stage-era" title={random ? 'A random level' : 'Renamed'}>{random ? '🗺️' : '✏️'} was {stageTitle(stage)}</span> : stage.era && <span className="stage-era">{stage.era}</span>}
@@ -94,7 +104,7 @@ function RoomRow({ a, selected, onSelect, advanced }: { a: AreaSummary; selected
   const used = useEditor((s) => (selected ? s.usage?.used : undefined)) ?? a.levelBytes;
   const monkeys = useEditor((s) => roomMonkeys(a, s.edits));
   const isNew = useEditor((s) => !!landIn(s.edits, a.id));
-  const edited = useEditor((s) => Object.values(s.edits).some((e) => e.type !== 'stage' && e.area === a.id && !(isNew && (e.made || e.type === 'land'))));
+  const edited = useEditor((s) => Object.values(s.edits).some((e) => !isGameEdit(e) && e.area === a.id && !(isNew && (e.made || e.type === 'land'))));
   return (
     <button className={`room ${selected ? 'selected' : ''}`} onClick={onSelect}>
       <div className="room-line">

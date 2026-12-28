@@ -280,6 +280,12 @@ export interface StageEdit {
   name?: string;
 }
 
+/** Another order of the levels, for the whole game (`game/levelOrder.ts` in core): stage numbers. */
+export interface OrderEdit {
+  type: 'order';
+  order: number[];
+}
+
 /** New land for a whole room. Everything else in the room is counted from what this leaves (`LandEdit` in core). */
 export interface LandEdit {
   type: 'land';
@@ -295,7 +301,7 @@ export interface LandEdit {
 }
 
 /** `mix`: made by the randomizer from this code, `made`: part of a random level with this code; both only until it is changed by hand. */
-export type LevelEdit = (PositionEdit | AddItemEdit | AddMonkeyEdit | AddObjectEdit | AddSceneryEdit | AddVolumeEdit | AddHintEdit | HintEdit | MonkeyEdit | RemoveEdit | StageEdit | TerrainEdit | LookEdit | LandEdit) & { mix?: string; made?: string };
+export type LevelEdit = (PositionEdit | AddItemEdit | AddMonkeyEdit | AddObjectEdit | AddSceneryEdit | AddVolumeEdit | AddHintEdit | HintEdit | MonkeyEdit | RemoveEdit | StageEdit | OrderEdit | TerrainEdit | LookEdit | LandEdit) & { mix?: string; made?: string };
 
 /** What the randomizer made of some rooms. */
 export interface MixResult {
@@ -459,7 +465,7 @@ export interface AreaScene {
 
 export type MenuCommand =
   | 'open-game' | 'new-project' | 'open-project' | 'undo' | 'redo' | 'duplicate' | 'delete' | 'focus'
-  | 'advanced-on' | 'advanced-off' | 'build' | 'build-and-play' | 'fresh-level' | 'randomizer' | 'random-level' | 'random-game'
+  | 'advanced-on' | 'advanced-off' | 'build' | 'build-and-play' | 'fresh-level' | 'level-order' | 'randomizer' | 'random-level' | 'random-game'
   | 'add:monkey' | 'add:hint' | `add:item:${number}` | `add:box:${SurfaceName}`;
 
 export interface EditorApi {
@@ -489,8 +495,8 @@ export interface EditorApi {
   groundPreview(areaId: number, flatten?: number, ground?: LookEdit['ground']): Promise<SceneBatch[]>;
   /** The sky of a room. */
   skyPreview(areaId: number): Promise<SceneBatch[]>;
-  /** Mix rooms by a code of the randomizer (`onProgress` tells how far it is). Rooms that cannot be mixed are left out. */
-  randomize(code: string, areas: number[]): Promise<MixResult>;
+  /** Mix rooms by a code of the randomizer (`onProgress` tells how far it is). Rooms that cannot be mixed are left out. `order`: with the order of the levels. */
+  randomize(code: string, areas: number[], order: boolean): Promise<MixResult>;
   /** Rooms that can become random levels. */
   landRooms(): Promise<number[]>;
   /** Rooms that have to keep their land, but can get new colours along with a random game. */

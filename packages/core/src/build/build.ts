@@ -32,6 +32,8 @@ import { uploadedVram } from '../formats/textureMoves.js';
 import { STAGE_TABLE_MEMBER, StageEdit, applyStageEdits, isSpecterLand } from '../game/stageTable.js';
 import { roomName } from '../game/levelNames.js';
 import { TITLE_MEMBERS, writeTitles } from '../game/levelTitles.js';
+import { isGameEdit, type OrderEdit } from '../game/levelOrder.js';
+import { orderPrograms } from '../game/orderPrograms.js';
 import { switchesPulled } from '../game/storyEvents.js';
 import type { LandEdit } from '../land/build.js';
 
@@ -242,7 +244,7 @@ export function compileProject(project: Project, img: BinImage, hed: Hed, fromOu
       return made;
     };
     const byArea = new Map<number, LevelEdit[]>();
-    for (const e of edits) if (e.type !== 'stage') byArea.set(e.area, [...(byArea.get(e.area) ?? []), e]);
+    for (const e of edits) if (!isGameEdit(e)) byArea.set(e.area, [...(byArea.get(e.area) ?? []), e]);
     // Monkeys added/removed change the stage total in the stage table (docs/re/objects.md §3.1).
     const stageDelta = new Map<number, number>();
     for (const [areaId, list] of byArea) {
@@ -290,6 +292,12 @@ export function compileProject(project: Project, img: BinImage, hed: Hed, fromOu
     }
     const titles = levelTitles(edits, areas);
     if (titles.size) for (const member of TITLE_MEMBERS) overrides.set(member, writeTitles(member, original(member), titles));
+    const order = edits.find((e): e is OrderEdit => e.type === 'order');
+    if (order) {
+      const { members, patches } = orderPrograms(order.order, exe, (m) => overrides.get(m) ?? original(m)); // names go along
+      for (const [member, bytes] of members) overrides.set(member, bytes);
+      exePatches.push(...patches);
+    }
     const newLand = edits.flatMap((e) => (e.type === 'land' ? [e.area] : []));
     for (const [member, bytes] of switchesPulled(newLand, (m) => overrides.get(m) ?? original(m))) overrides.set(member, bytes);
   } finally {

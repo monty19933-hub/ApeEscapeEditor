@@ -11,10 +11,10 @@ const os = require('node:os');
 const path = require('node:path');
 
 const part = process.argv.at(-1);
-if (!['editing', 'rooms', 'dragging', 'models', 'mixing', 'random', 'drawing', 'colours', 'projects'].includes(part)) {
+if (!['editing', 'rooms', 'dragging', 'models', 'mixing', 'ordering', 'random', 'drawing', 'colours', 'projects'].includes(part)) {
   // Run every part in its own editor, side by side.
   const { spawn } = require('node:child_process');
-  const parts = ['editing', 'rooms', 'dragging', 'models', 'mixing', 'random', 'drawing', 'colours', 'projects'].map((p) => new Promise((done) => {
+  const parts = ['editing', 'rooms', 'dragging', 'models', 'mixing', 'ordering', 'random', 'drawing', 'colours', 'projects'].map((p) => new Promise((done) => {
     const c = spawn(process.execPath, [__filename, p], { env: process.env });
     let out = '';
     c.stdout.on('data', (d) => { out += d; });
@@ -1126,6 +1126,83 @@ const PARTS = {
   await until('the other room', `S().scene?.areaId===4`);
   await js(`S().setTool('land')`);
   check('in a room without new land the window opens again', await js(`return S().landOpen==='draw'&&S().tool==='select'`));
+  },
+  async ordering() {
+  console.log('Order of the levels');
+  const text = (sel) => js(`return document.querySelector('${sel}')?.textContent ?? ''`);
+  const press = async (label) => { const b = await js(`const b=[...document.querySelectorAll('.dialog button')].find(b=>b.textContent.includes('${label}'));const r=b.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}`); await click(b.x, b.y); };
+  const at = (place) => js(`const r=document.querySelector('[data-place="${place}"]').getBoundingClientRect();return {x:Math.round(r.x+90),y:Math.round(r.y+r.height/2)}`);
+  const order = () => js(`return S().edits.order?.order ?? null`);
+  const shown = () => js(`return [...document.querySelectorAll('[data-place]')].map(e=>e.querySelector('.order-name').firstChild.textContent)`);
+  const listed = () => js(`return [...document.querySelectorAll('.stage-name')].slice(0,21).map(e=>e.firstChild.textContent)`);
+  const b = await js(`const r=document.querySelector('.panel-title .title-btn').getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}`);
+  await click(b.x, b.y);
+  check('the button opens the level order', /Drag the levels into the order/.test(await text('.dialog')) && (await shown()).length === 18);
+  check('it fits on the screen', await js(`const d=document.querySelector('.dialog');return d.scrollHeight<=d.clientHeight+1`), await js(`const d=document.querySelector('.dialog');return [d.scrollHeight,d.clientHeight,innerHeight]`));
+  await shot('order');
+  let a = await at(4), z = await at(1);
+  await drag(a.x, a.y, z.x, z.y);
+  check('a level can be dragged to another place', JSON.stringify(await order()) === '[1,5,2,3,4,6,8,9,10,11,12,13,15,16,17,20,21,22]', await order());
+  check('it says which trainings come first', /Dark Ruins.*First: Water Net, Monkey Radar/.test(await text('[data-place="1"]')) && /up to 2 trainings/.test(await text('.dialog .mix-note')), await text('[data-place="1"]'));
+  check('the list of levels follows', (await listed()).slice(0, 4).join() === 'Fossil Field,Dark Ruins,Primordial Ooze,Molten Lava', await listed());
+  a = await at(0); z = await at(3);
+  await drag(a.x, a.y, z.x, z.y);
+  check('the first level stays', (await order())[0] === 1);
+  a = await at(2); z = await at(0);
+  await drag(a.x, a.y, z.x, z.y);
+  check('nothing gets before it', JSON.stringify((await order()).slice(0, 3)) === '[1,2,5]', await order());
+  await js(`document.querySelector('[data-place="1"]').focus()`);
+  await key('Down'); await key('Down');
+  check('the arrow keys move a level on and on', JSON.stringify((await order()).slice(0, 5)) === '[1,5,3,2,4]' && (await js(`return document.activeElement.dataset.place`)) === '3', await order());
+  await js(`S().undo();S().undo();S().undo();S().undo()`);
+  check('every move is one undo step', (await order()) === null && (await shown())[1] === 'Primordial Ooze');
+  await press('Shuffle');
+  const shuffled = await order();
+  check('Shuffle gives a new order with every level once', [...shuffled].sort((x, y) => x - y).join() === '1,2,3,4,5,6,8,9,10,11,12,13,15,16,17,20,21,22' && shuffled.join() !== '1,2,3,4,5,6,8,9,10,11,12,13,15,16,17,20,21,22', shuffled);
+  await shot('order-shuffled');
+  await key('Escape');
+  check('Escape closes it', !(await js(`return document.querySelector('.dialog')`)));
+  check('the project counts one change', /· 1 change$/.test(await text('.project-name')), await text('.project-name'));
+  await sleep(700);
+  check('it is saved', JSON.stringify(savedEdits()) === JSON.stringify([{ type: 'order', order: shuffled }]), savedEdits());
+  const built = await js(`return window.aee.build()`);
+  check('a game with it builds', built.ok, built);
+  await shot('order-list');
+
+  console.log('Order of the levels in the randomizer');
+  const typeCode = async (c) => { await focusField('Mix code'); await key('Backspace'); for (const ch of c) await key(ch); };
+  await js(`S().setMixOpen(true)`);
+  await until('the randomizer', `document.querySelector('.dialog')`);
+  const only = async (name) => js(`for(const l of document.querySelectorAll('.mix-part')){const i=l.querySelector('input');if(i.checked!==(l.querySelector('b').textContent==='${name}'))i.click()}`);
+  await only('Order of the levels');
+  check('an order made by hand stays', /stay in the order you gave them/.test(await text('.dialog .mix-note')) && (await js(`return document.querySelector('.dialog .primary').disabled`)), await text('.dialog .mix-note'));
+  await js(`S().undo()`);
+  await sleep(100);
+  const code = await js(`return document.querySelector('.mix-code').value`);
+  await press('Mix!');
+  await until('the mix', `document.querySelector('.mix-done')`, 60000);
+  const mixed = await order();
+  check('the randomizer shuffles the levels alone', /levels are in a new order/.test(await text('.mix-done')) && (await js(`return Object.keys(S().edits).join()`)) === 'order' && (await js(`return S().edits.order.mix`)) === code, await text('.mix-done'));
+  await shot('order-mixed');
+  await js(`S().unmix()`);
+  check('the mix can be taken out', (await order()) === null);
+  await typeCode(code.replace('-', ''));
+  await press('Mix!');
+  await until('the second mix', `S().edits.order`, 60000);
+  check('the same code gives the same order', JSON.stringify(await order()) === JSON.stringify(mixed));
+  const scope = (v) => js(`const s=document.querySelector('select[aria-label="What to mix"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s,'${v}');s.dispatchEvent(new Event('change',{bubbles:true}))`);
+  await scope('room');
+  check('one room has no order', await js(`return document.querySelector('.dialog .primary').disabled && [...document.querySelectorAll('.mix-part')].at(-1).querySelector('input').disabled`));
+  await scope('game');
+  await js(`for(const i of document.querySelectorAll('.mix-part input'))if(!i.checked)i.click()`);
+  await press('Mix again');
+  await until('the mix of everything', `Object.keys(S().edits).length>1000`, 60000);
+  await until('its report', `document.querySelector('.mix-done')`);
+  check('everything can be mixed together', /rooms are mixed.*\d+ levels trade places/.test(await text('.mix-done')) && JSON.stringify(await order()) === JSON.stringify(mixed) && (await js(`return new Set(Object.values(S().edits).map(e=>e.mix)).size`)) === 1, await text('.mix-done'));
+  await shot('mix-all');
+  const all = await js(`return window.aee.build()`);
+  check('a game with everything mixed builds', all.ok, all);
+  await press('Close');
   },
   async projects() {
   console.log('Textures');

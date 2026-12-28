@@ -164,6 +164,8 @@ class End(bosses.Fight):
             try:
                 if up < 2500 and x < -1000 and z > 4000:         # the foot of a trampoline
                     ok = self.soar((-2016, 5280), 3072) and self.pads((-2656, 4448, 3360), (-2944, 3440, 3584), (-2880, 2320, 3840)); name = 'up from the foot of the trampoline'
+                elif up < 3000 and x < -1000 and z > 300:         # slipped onto the ledge beside the trampolines: down to their foot
+                    self.off((-2496, 3648), (-2016, 5280)); self.rest(12); ok = -self.at[1] < 2500; name = 'off the ledge'
                 elif up < 3000:
                     if z < 300:
                         self.walk((0, -1200), (0, -400), (900, 300), near=150)

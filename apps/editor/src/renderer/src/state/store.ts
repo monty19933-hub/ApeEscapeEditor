@@ -1,12 +1,13 @@
 import { create } from 'zustand';
 import { pieceBottom } from './pieceBottom';
 import { toGameChars } from '@aee/core/src/formats/gameText';
+import { isGameEdit, isOriginalOrder, LEVEL_ORDER } from '@aee/core/src/game/levelOrder';
 import { type LandTool, redraw } from '@aee/core/src/land/draw';
 import type { LandEdit as CoreLand } from '@aee/core/src/land/build';
 import type { LandPlan } from '@aee/core/src/land/plan';
 import type { LevelEdit as CoreEdit } from '@aee/core/src/project/levelEdits';
 import type {
-  AddHintEdit, AddItemEdit, AddMonkeyEdit, MonkeyDress, MonkeyTemper, MonkeyTrait, AddObjectEdit, AddSceneryEdit, AddVolumeEdit, AreaScene, BuildOutcome, HintEdit, HintInfo, HintRobotKind, LandEdit, LandResult, LevelEdit, LoadedGame, LookEdit, MarkerKind, ModelId, MonkeyEdit, MonkeyModelId, PositionEdit, ProjectInfo, AreaSummary, RoomAssets, RoomUsage, SceneBatch, ObjectTypeInfo, SceneMarker,
+  AddHintEdit, AddItemEdit, AddMonkeyEdit, MonkeyDress, MonkeyTemper, MonkeyTrait, AddObjectEdit, AddSceneryEdit, AddVolumeEdit, AreaScene, BuildOutcome, HintEdit, HintInfo, HintRobotKind, LandEdit, LandResult, OrderEdit, LevelEdit, LoadedGame, LookEdit, MarkerKind, ModelId, MonkeyEdit, MonkeyModelId, PositionEdit, ProjectInfo, AreaSummary, RoomAssets, RoomUsage, SceneBatch, ObjectTypeInfo, SceneMarker,
   StageEdit, StageSummary, SurfaceName, TerrainEdit, TextureInfo, Vec3, MixResult } from '@shared/api';
 
 type AddKind = 'item' | 'monkey' | 'object' | 'scenery' | 'volume' | 'hint';
@@ -29,7 +30,7 @@ export const landIn = (edits: Edits, area: number | null): LandEdit | undefined 
 export const pieceKey = (area: number, piece: ModelId) => `${area}:${piece}`;
 /** Same keying as the core library (one entry per edited target). */
 export const keyOf = (e: LevelEdit) =>
-  e.type === 'terrain' ? `terrain:${e.area}` : e.type === 'look' ? lookKey(e.area) : e.type === 'land' ? landKey(e.area) : e.type === 'stage' ? `stage:${e.stage}`
+  e.type === 'terrain' ? `terrain:${e.area}` : e.type === 'look' ? lookKey(e.area) : e.type === 'land' ? landKey(e.area) : e.type === 'stage' ? `stage:${e.stage}` : e.type === 'order' ? 'order'
     : e.type === 'add' ? addKey(e.area, e.kind, e.id) : e.type === 'remove' ? removeKey(e.area, e.kind, e.index) : e.type === 'hint' ? hintKey(e.area, e.index) : e.type === 'monkey' ? monkeyKey(e.area, e.index)
       : `position:${e.area}:${e.kind}:${e.index}`;
 
@@ -228,10 +229,15 @@ interface EditorState {
   turnScenery(id: string): void;
   /** Clear the room to a blank, playable base (one undoable step). */
   freshLevel(): Promise<void>;
+  orderOpen: boolean;
+  setOrderOpen(open: boolean): void;
+  /** Put the levels in another order: stage numbers, one for each place. */
+  setOrder(order: number[], label: string): void;
   mixOpen: boolean;
   setMixOpen(open: boolean): void;
   /** Mix rooms by a code as one undoable step. It takes the place of an earlier mix; rooms changed by hand stay. */
-  randomize(code: string, areas: number[]): Promise<MixResult | null>;
+  /** `whole`: the whole game, with the order of the levels. */
+  randomize(code: string, areas: number[], whole: boolean): Promise<MixResult | null>;
   /** Give all rooms the original things back that the randomizer changed. */
   unmix(): void;
   /** Window for random levels: for one level, or for the whole game. */
@@ -433,7 +439,7 @@ export function changeCount(edits: Edits): number {
   const all = Object.values(edits);
   const fresh = new Set(all.filter((e) => e.type === 'terrain').map((e) => (e as TerrainEdit).area));
   return new Set(all.map((e) => {
-    if (e.type === 'stage') return keyOf(e);
+    if (isGameEdit(e)) return keyOf(e);
     if (e.type === 'land' || (e.made && landIn(edits, e.area))) return landKey(e.area);
     if (e.type === 'look' || (e.made && edits[lookKey(e.area)])) return lookKey(e.area);
     if (fresh.has(e.area) && (e.type !== 'add' || e.id.startsWith('fresh-floor-'))) return `fresh:${e.area}`;
@@ -450,13 +456,18 @@ export function mixOf(edits: Edits): { code: string; changes: number } | null {
   return code ? { code, changes: changeCount(mixed) } : null;
 }
 
+/** The order of the levels, by stage number. */
+export const orderOf = (edits: Edits): readonly number[] => (edits.order as OrderEdit | undefined)?.order ?? LEVEL_ORDER;
+/** The randomizer leaves an order alone that was made by hand. */
+export const orderByHand = (edits: Edits): boolean => !!edits.order && !edits.order.mix;
+
 /** Rooms the randomizer leaves alone: changed by hand, or random levels. */
-export const roomsByHand = (edits: Edits): Set<number> => new Set(Object.values(edits).flatMap((e) => (e.mix || e.type === 'stage' ? [] : [e.area])));
+export const roomsByHand = (edits: Edits): Set<number> => new Set(Object.values(edits).flatMap((e) => (e.mix || isGameEdit(e) ? [] : [e.area])));
 
 /** Rooms with changes of the user's own, which a random level would take the place of. */
-export const roomsWithOwn = (edits: Edits): Set<number> => new Set(Object.values(edits).flatMap((e) => (e.mix || e.made || e.type === 'stage' ? [] : [e.area])));
+export const roomsWithOwn = (edits: Edits): Set<number> => new Set(Object.values(edits).flatMap((e) => (e.mix || e.made || isGameEdit(e) ? [] : [e.area])));
 /** Everything that changes a room, by key. */
-const editsOf = (edits: Edits, areas: Iterable<number>) => { const of = new Set(areas); return Object.entries(edits).filter(([, e]) => e.type !== 'stage' && of.has(e.area)); };
+const editsOf = (edits: Edits, areas: Iterable<number>) => { const of = new Set(areas); return Object.entries(edits).filter(([, e]) => !isGameEdit(e) && of.has(e.area)); };
 
 /** What a level is called instead of its original name: by hand, or as a random level. */
 export const newLevelName = (edits: Edits, st: StageSummary): string | undefined =>
@@ -809,18 +820,24 @@ export const useEditor = create<EditorState>((set, get) => {
       const area = get().areaId;
       return area !== null && !!get().edits[`terrain:${area}`];
     },
+    orderOpen: false,
+    setOrderOpen: (orderOpen) => set({ orderOpen }),
+    setOrder(order, label) {
+      const before = get().edits.order, after: LevelEdit | undefined = isOriginalOrder(order) ? undefined : { type: 'order', order };
+      get().run({ label, apply: () => writeAll([['order', after]]), revert: () => writeAll([['order', before]]) });
+    },
     mixOpen: false,
     setMixOpen: (mixOpen) => set({ mixOpen }),
-    async randomize(code, areas) {
+    async randomize(code, areas, whole) {
       const project = get().project;
       try {
         const mine = roomsByHand(get().edits);
-        const result = await window.aee.randomize(code, areas.filter((a) => !mine.has(a)));
+        const result = await window.aee.randomize(code, areas.filter((a) => !mine.has(a)), whole && !orderByHand(get().edits));
         // Another project may have been opened, or a room changed, in the meantime.
         if (get().project !== project) return null;
         const now = roomsByHand(get().edits);
-        const old = Object.entries(get().edits).filter(([, e]) => e.mix && e.type !== 'stage' && !now.has(e.area));
-        const made = result.edits.filter((e) => e.type === 'stage' || !now.has(e.area));
+        const old = Object.entries(get().edits).filter(([, e]) => e.mix && (isGameEdit(e) ? whole : !now.has(e.area)));
+        const made = result.edits.filter((e) => (isGameEdit(e) ? !orderByHand(get().edits) : !now.has(e.area)));
         const after = new Map<string, LevelEdit | undefined>([...old.map(([k]) => [k, undefined] as const), ...made.map((e) => [keyOf(e), e] as const)]);
         const before = new Map([...after.keys()].map((k) => [k, get().edits[k]]));
         get().run({
@@ -906,7 +923,7 @@ export const useEditor = create<EditorState>((set, get) => {
       try {
         const batch = await window.aee.freshLevel(area, newId());
         // Things the user added earlier would float or be buried: start truly empty.
-        const mine = Object.entries(get().edits).filter(([, e]) => e.type !== 'stage' && (e.type !== 'look' || e.mix || e.made) && e.area === area);
+        const mine = Object.entries(get().edits).filter(([, e]) => !isGameEdit(e) && (e.type !== 'look' || e.mix || e.made) && e.area === area);
         const after = new Map<string, LevelEdit | undefined>([...mine.map(([k]) => [k, undefined] as const), ...batch.map((e) => [keyOf(e), e] as const)]);
         const before = new Map([...after.keys()].map((k) => [k, get().edits[k]]));
         get().run({
@@ -1186,7 +1203,7 @@ function scheduleUsage() {
   usageTimer = setTimeout(async () => {
     const { areaId, edits } = useEditor.getState();
     if (areaId === null) return;
-    const usage = await window.aee.roomUsage(areaId, Object.values(edits).filter((e) => e.type !== 'stage' && e.area === areaId)).catch(() => null);
+    const usage = await window.aee.roomUsage(areaId, Object.values(edits).filter((e) => !isGameEdit(e) && e.area === areaId)).catch(() => null);
     const now = useEditor.getState();
     if (now.areaId === areaId && now.edits === edits) useEditor.setState({ usage });
   }, 250);

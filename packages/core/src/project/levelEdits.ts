@@ -12,6 +12,7 @@ import { HANDLER_ENTRY, HINT_HANDLER, hintHandlerIndex } from '../game/gimmickHa
 import { MonkeyDress, PROFILE, monkeyProfile } from '../game/monkeyDress.js';
 import { robotModelId, robotModelWord } from '../game/robotModels.js';
 import { StageEdit } from '../game/stageTable.js';
+import { isGameEdit, type OrderEdit } from '../game/levelOrder.js';
 import { type LandEdit, type Landed, landLevel } from '../land/build.js';
 import { fillOtherPlaces } from '../land/paths.js';
 import { copyBehaviour, isSpawnedType, objectType } from '../game/objectTypes.js';
@@ -216,7 +217,7 @@ export interface LookEdit {
  * `mix`: made by the randomizer (project/randomize.ts) from this code, so the next mix may replace it.
  * `made`: part of a random level (land/generate.ts) with this code.
  */
-export type LevelEdit = (LandEdit | LookEdit | PositionEdit | AddItemEdit | AddMonkeyEdit | AddObjectEdit | AddSceneryEdit | AddVolumeEdit | AddHintEdit | HintEdit | MonkeyEdit | RemoveEdit | StageEdit | TerrainEdit) & { mix?: string; made?: string };
+export type LevelEdit = (LandEdit | LookEdit | PositionEdit | AddItemEdit | AddMonkeyEdit | AddObjectEdit | AddSceneryEdit | AddVolumeEdit | AddHintEdit | HintEdit | MonkeyEdit | RemoveEdit | StageEdit | OrderEdit | TerrainEdit) & { mix?: string; made?: string };
 
 export interface EditsFile {
   format: 1;
@@ -224,7 +225,7 @@ export interface EditsFile {
 }
 
 export const editKey = (e: LevelEdit): string =>
-  e.type === 'terrain' || e.type === 'look' || e.type === 'land' ? `${e.type}:${e.area}` : e.type === 'stage' ? `stage:${e.stage}` : e.type === 'add' ? `add:${e.area}:${e.kind}:${e.id}` : `${e.type}:${e.area}:${e.kind}:${e.index}`;
+  e.type === 'terrain' || e.type === 'look' || e.type === 'land' ? `${e.type}:${e.area}` : e.type === 'stage' ? `stage:${e.stage}` : e.type === 'order' ? 'order' : e.type === 'add' ? `add:${e.area}:${e.kind}:${e.id}` : `${e.type}:${e.area}:${e.kind}:${e.index}`;
 
 /**
  * Level data loads at 0x80154000, the game's allocator starts where it ends, and
@@ -521,7 +522,7 @@ function gatherImports(bytes: Uint8Array, level: Level, edits: LevelEdit[], ctx:
   const scenery = edits.filter((e): e is AddSceneryEdit & { from: number } => isBrought(e) && e.kind === 'scenery');
   const objects = edits.filter((e): e is AddObjectEdit & { from: number } => isBrought(e) && e.kind === 'object' && !level.objects.some((o) => o.type === e.objectType));
   if (!scenery.length && !objects.length && look?.sky === undefined && !look?.ground) return undefined;
-  const area = edits[0].type === 'stage' ? NOWHERE : edits[0].area;
+  const area = isGameEdit(edits[0]) ? NOWHERE : edits[0].area;
   if (!ctx.room) throw new Error('Things from other levels cannot be added here.');
   const room = ctx.room;
   const set = new Imports(on?.target ?? room(area), ctx.pack);

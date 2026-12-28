@@ -11,7 +11,7 @@ import { uploadedVram } from '../src/formats/textureMoves.js';
 import { Vec3, parseLevel } from '../src/formats/level.js';
 import { AssetRoom, groundLooks, skyPieces } from '../src/project/importAssets.js';
 import { AddItemEdit, AddObjectEdit, LEVEL_MAX_BYTES, LevelEdit, MonkeyEdit, compileLevel } from '../src/project/levelEdits.js';
-import { MIX_PARTS, mixCode, readMixCode } from '../src/project/mixCode.js';
+import { MIX_PARTS, type MixPart, mixCode, readMixCode } from '../src/project/mixCode.js';
 import { MixWorld, Mixer, RoomMix } from '../src/project/randomize.js';
 import { SOURCE_BIN, allRooms, haveSource } from './fixture.js';
 
@@ -31,6 +31,15 @@ describe('mix codes', () => {
       if (code[i] === '-' || code[i] === d) continue;
       expect(() => readMixCode(code.slice(0, i) + d + code.slice(i + 1)), `${i} ${d}`).toThrow();
     }
+    // Codes from before the order of the levels could be mixed stay what they were.
+    const before = MIX_PARTS.filter((p) => p !== 'order');
+    expect(readMixCode('7ZRZ-7RSX')).toEqual({ seed: 9412377, parts: before, old: true });
+    const later = mixCode({ seed: 9412377, parts: before });
+    expect(readMixCode(later)).toEqual({ seed: 9412377, parts: before });
+    expect(mixCode(readMixCode('7ZRZ-7RSX'))).toBe('7ZRZ-7RSX');
+    expect(readMixCode(mixCode({ seed: 5, parts: ['order'] }))).toEqual({ seed: 5, parts: ['order'] });
+    // An old code with the order added is a new one.
+    expect(readMixCode(mixCode({ seed: 5, parts: [...MIX_PARTS], old: true }))).toEqual({ seed: 5, parts: [...MIX_PARTS] });
     expect(() => readMixCode('ABC')).toThrow(/eight letters and digits/);
   });
 });
@@ -65,6 +74,13 @@ describe.skipIf(!haveSource)('mixing the game', () => {
   const mixed = (seed: number) => { if (!made.has(seed)) made.set(seed, mixAll(seed)); return made.get(seed)!; };
   const monkeys = (r: RoomMix) => r.edits.filter((e): e is LevelEdit & MonkeyEdit => e.type === 'monkey');
   const added = <T,>(r: RoomMix, kind: string) => r.edits.filter((e) => e.type === 'add' && e.kind === kind) as unknown as T[];
+
+  it('gives the same order of levels for the same code', () => {
+    const order = (seed: number, parts: MixPart[] = [...MIX_PARTS]) => new Mixer(world, { seed, parts }).order();
+    expect(order(1)).toEqual({ type: 'order', order: [1, 3, 5, 6, 11, 16, 12, 17, 9, 10, 8, 4, 15, 20, 13, 21, 2, 22], mix: mixCode({ seed: 1, parts: [...MIX_PARTS] }) });
+    expect(order(1, ['order'])!.order).toEqual(order(1)!.order);
+    expect(order(1, ['places'])).toBeUndefined();
+  });
 
   it('gives the same mix for the same code', () => {
     const hash = (x: unknown) => crypto.createHash('sha1').update(JSON.stringify(x)).digest('hex').slice(0, 12);

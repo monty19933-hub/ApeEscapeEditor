@@ -25,6 +25,8 @@ to room `5A` and nothing is ticked off (G).
 stage `0x18` (`0x800DFC70 + stage`; 2 = done) is above 0. So it comes when somebody goes back to an earlier level after
 Specter's Land has opened (Cc, G).
 
+In another order of the levels the editor changes which training comes when: [level-order.md](level-order.md).
+
 ## Where things are
 
 * **Holograms** are objects like enemies: 16 slots of `0xE4` bytes at `0x800E6960`, hits left at +0x81.

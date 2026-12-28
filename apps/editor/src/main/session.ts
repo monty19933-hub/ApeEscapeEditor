@@ -1,7 +1,7 @@
 /** An open game image: read-only access to the original disc via @aee/core. */
 import { createHash } from 'node:crypto';
 import {
-  BinImage, Hed, TITLE_MAX, TITLE_MEMBERS, hasTitle, readTitles, titleOf, titleStage, ITEM_TYPES, LandMaker, WORLDS, canRecolour, canRemake, coloursOf, recolouredOf, isParked, landOf, readLandCode, Mixer, readMixCode, LEVEL_MAX_BYTES, MAX_ITEMS_PER_AREA, MAX_OBJECTS_PER_AREA, OBJECT_TYPES, copyBehaviour, isSpawnedType, isSpecterLand, objectType, MAX_MONKEYS_PER_AREA, MONKEY_DESC_MAX, MONKEY_NAME_MAX, MONKEY_CLOTHES, MonkeyClothes, MonkeyGear, monkeyDress, usualGear, usualTemper, TEMPER_RANGE, MAGIC_TIM, PsxExe, STAGE_NAMES, Vram,
+  BinImage, Hed, LEVEL_ORDER, isGameEdit, TITLE_MAX, TITLE_MEMBERS, hasTitle, readTitles, titleOf, titleStage, ITEM_TYPES, LandMaker, WORLDS, canRecolour, canRemake, coloursOf, recolouredOf, isParked, landOf, readLandCode, Mixer, readMixCode, LEVEL_MAX_BYTES, MAX_ITEMS_PER_AREA, MAX_OBJECTS_PER_AREA, OBJECT_TYPES, copyBehaviour, isSpawnedType, isSpecterLand, objectType, MAX_MONKEYS_PER_AREA, MONKEY_DESC_MAX, MONKEY_NAME_MAX, MONKEY_CLOTHES, MonkeyClothes, MonkeyGear, monkeyDress, usualGear, usualTemper, TEMPER_RANGE, MAGIC_TIM, PsxExe, STAGE_NAMES, Vram,
   ALWAYS_LOADED_MEMBER, SMALL_MODELS_MEMBER, MONKEY_FACING, MONKEY_PICTURES_MEMBER, applyLevelEdits, isJake, monkeyMesh, parseMonkeyExtras, parsePickupModels, pickupMesh, robotMesh, applyTextureOverrides, objectMesh, objectStand, canImportModel, groundLooks, objectBarrier, objectKinds, skyPieces, spikeMesh, uploadedVram, binFromCue, buildLevelMesh, collisionBatches, compileLevel, TERRAIN_TPAGE, encodePng, findFile, fingerprint, freshLevelEdits, itemType, parseLevel, parsePack, readAreas, readIso, roomName, roomUsage, sectionsEnd,
   HINT_ROBOTS, HINT_TEXT_BYTES, HINT_TEXT_MEMBER, MAX_HINTS_PER_AREA, decodeHintText, hintFontAtlas, readHandlers, readRobotModels, ROBOT_MODEL_ROOMS,
   parseStageTable, readMember, recordRgba, STAGE_TABLE_MEMBER, type AreaEntry, type Fingerprint, type Landed, type AssetRoom, type GroundLook, type Level, type LevelEdit as CoreLevelEdit, type MeshBatch, type CompactBatch, type PackRecord,
@@ -275,7 +275,7 @@ export class GameSession {
   }
 
   /** Mix rooms by a code. One room at a time, so that the window hears how far it is. */
-  async randomize(code: string, areas: number[], progress: (label: string, fraction: number) => void): Promise<MixResult> {
+  async randomize(code: string, areas: number[], order: boolean, progress: (label: string, fraction: number) => void): Promise<MixResult> {
     const mixer = new Mixer({ areas: this.areas, room: (id) => this.assetRoom(id), context: (id) => this.context(id) }, readMixCode(code));
     const rooms = mixer.areas.filter((a) => areas.includes(a));
     const out: MixResult = { edits: [], rooms: 0, counts: {} };
@@ -286,6 +286,11 @@ export class GameSession {
       out.edits.push(...edits);
       if (edits.length) out.rooms++;
       for (const [part, n] of Object.entries(counts)) out.counts[part] = (out.counts[part] ?? 0) + n;
+    }
+    const levels = order ? mixer.order() : undefined;
+    if (levels) {
+      out.edits.push(levels);
+      out.counts.order = levels.order.filter((stage, i) => stage !== LEVEL_ORDER[i]).length;
     }
     return out;
   }
@@ -441,7 +446,7 @@ function groundPicture(vram: Vram, g: GroundLook): string {
   return dataUrl(size, size, out);
 }
 
-const editsOf = (areaId: number, edits: LevelEdit[]) => edits.filter((e) => e.type !== 'stage' && e.area === areaId) as CoreLevelEdit[];
+const editsOf = (areaId: number, edits: LevelEdit[]) => edits.filter((e) => !isGameEdit(e) && e.area === areaId) as CoreLevelEdit[];
 
 function markers(areaId: number, L: Level, areas: AreaEntry[], hintText: (n: number) => HintInfo['pages']): SceneMarker[] {
   const out: SceneMarker[] = [];

@@ -130,7 +130,7 @@ What to know:
 
 ## 14. Or roll the dice
 
-**🎲 Randomizer** at the top mixes levels for you: where monkeys start, their colours, names, weapons and temper, pickups, enemies, skies and grounds.
+**🎲 Randomizer** at the top mixes levels for you: where monkeys start, their colours, names, weapons and temper, pickups, enemies, skies and grounds, and which level each gate leads to.
 
 ![The randomizer](images/14-randomizer.jpg)
 
@@ -145,6 +145,17 @@ What to know:
 - No pickup is lost, and each Specter Coin stays in its room.
 - Jake's races, the Time Station and the training rooms are not mixed; bosses and story scenes stay as they are.
 - **Take the mix out** removes the mix and keeps your own changes. ⌘Z works too.
+
+### The order of the levels
+
+**🔀 Order** above the list of levels shows the order in which they are played. Drag a level to another place, or press **Shuffle**. In the Randomizer it is the part **Order of the levels**.
+
+![The order of the levels](images/18-level-order.jpg)
+
+- Fossil Field stays first, because a new game begins there. Jake's two races, Specter Land and the last fight keep their places too.
+- Spike learns each gadget before the first level that needs it. Under a level you see which trainings come before it.
+- In the game, islands, names and the album of monkeys follow the new order.
+- **Start a new game** to play it. In a saved game the levels you have cleared stay cleared, so gates further on may be open already.
 
 ## 15. Or let whole levels grow
 

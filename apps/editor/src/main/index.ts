@@ -123,7 +123,7 @@ function buildMenu() {
         { label: 'Damage Box', click: () => send('add:box:damage') },
       ],
     },
-    { label: 'Level', submenu: [{ label: 'Create Fresh Level…', click: () => send('fresh-level') }, { type: 'separator' }, { label: 'Random Level…', click: () => send('random-level') }, { label: 'Random Game…', click: () => send('random-game') }, { type: 'separator' }, { label: 'Randomizer…', click: () => send('randomizer') }] },
+    { label: 'Level', submenu: [{ label: 'Create Fresh Level…', click: () => send('fresh-level') }, { label: 'Level Order…', click: () => send('level-order') }, { type: 'separator' }, { label: 'Random Level…', click: () => send('random-level') }, { label: 'Random Game…', click: () => send('random-game') }, { type: 'separator' }, { label: 'Randomizer…', click: () => send('randomizer') }] },
     {
       label: 'View',
       submenu: [
@@ -281,9 +281,9 @@ ipcMain.handle('fresh-level', (_e, areaId: number, id: string) => {
   return session.freshLevel(areaId, id);
 });
 
-ipcMain.handle('randomize', (_e, code: string, areas: number[]) => {
+ipcMain.handle('randomize', (_e, code: string, areas: number[], order: boolean) => {
   if (!session) throw new Error('No game is open');
-  return session.randomize(code, areas, (label, fraction) => win?.webContents.send('progress', label, fraction));
+  return session.randomize(code, areas, order, (label, fraction) => win?.webContents.send('progress', label, fraction));
 });
 
 ipcMain.handle('land-rooms', () => {
@@ -303,7 +303,7 @@ ipcMain.handle('style-colours', () => {
 
 let stopLand = false;
 ipcMain.on('stop-land', () => { stopLand = true; });
-ipcMain.handle('random-land', (_e, code: string, areas: number[]) => {
+ipcMain.handle('random-land', (_e, code: string, areas: number[], order: boolean) => {
   if (!session) throw new Error('No game is open');
   stopLand = false;
   return session.randomLand(code, areas, (label, fraction) => win?.webContents.send('progress', label, fraction), () => stopLand);

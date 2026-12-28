@@ -3,6 +3,7 @@ import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { GizmoHelper, Grid, Html, Line, OrbitControls, TransformControls } from '@react-three/drei';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitImpl } from 'three-stdlib';
+import { isGameEdit } from '@aee/core/src/game/levelOrder';
 import { LandBar, LandPencil, RaceTrack } from './pencil';
 import { landIn, modelOf, HINT_NAME, effectiveMarkers, lookKey, nodePos, pieceKey, placingBox, placingFrom, placingHint, placingObject, placingScenery, stageLabel, useEditor, useMarkers } from '../state/store';
 import type { AddSceneryEdit, AddVolumeEdit, AreaScene, CollisionBatch, LookEdit, PositionEdit, SceneBatch, SceneMarker, TerrainEdit, Vec3 } from '@shared/api';
@@ -386,7 +387,7 @@ function CollisionOverlay({ scene }: { scene: AreaScene }) {
   useEffect(() => {
     if (!show) return;
     // Added boxes are drawn (and picked) separately by AddedBoxes.
-    const mine = Object.values(edits).filter((e) => e.type !== 'stage' && e.area === scene.areaId && !(e.type === 'add' && e.kind === 'volume'));
+    const mine = Object.values(edits).filter((e) => !isGameEdit(e) && e.area === scene.areaId && !(e.type === 'add' && e.kind === 'volume'));
     if (!mine.length) { setBatches(scene.collision); return; }
     let live = true;
     const t = setTimeout(() => {

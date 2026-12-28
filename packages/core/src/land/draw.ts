@@ -6,6 +6,7 @@
  */
 import type { Vec3 } from '../formats/level.js';
 import type { LevelEdit } from '../project/levelEdits.js';
+import { isGameEdit } from '../game/levelOrder.js';
 import type { LandEdit } from './build.js';
 import { groundAt } from './furnish.js';
 import { scatter } from './mesh.js';
@@ -515,7 +516,7 @@ export interface Redrawn {
 }
 
 export function redraw(land: LandEdit, before: LandPlan, after: LandPlan, edits: readonly LevelEdit[]): Redrawn {
-  const moved: [LevelEdit, LevelEdit | null][] = [], here = edits.filter((e) => e.type !== 'stage' && e.area === land.area);
+  const moved: [LevelEdit, LevelEdit | null][] = [], here = edits.filter((e) => !isGameEdit(e) && e.area === land.area);
   // Path points are counted anew: each monkey keeps its place, not its number.
   const old = pathNet(before).points, now = pathNet(after).points, nodeOf = (n: number): number => {
     if (n < after.homes.length || !old[n]) return n;

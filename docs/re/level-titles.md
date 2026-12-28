@@ -7,10 +7,10 @@ The names ("Fossil Field" …) are not in the game's executable but in four prog
 
 | member | screen | instructions that name the list (file offsets) | place of a new list |
 |---|---|---|---|
-| `0x186` | Time Station: choosing a level | `0x3104` | `0xF600` |
+| `0x186` | saved games | `0x3104` | `0xF600` |
 | `0x188` | loading a level | `0x0994` | `0x5E00` |
-| `0x189` | pause and status | `0x0D6C`, `0x1464` | `0x3E00` |
-| `0x1AD` | after a level | `0x1518`, `0x18FC` | `0x3600` |
+| `0x189` | choosing a level | `0x0D6C`, `0x1464` | `0x3E00` |
+| `0x1AD` | album of monkeys | `0x1518`, `0x18FC` | `0x3600` |
 
 * The list is 22 texts one after another, each ended by a 0 byte, in the game's own letters (Cc, C).
 * The instructions are `addiu a0, a0, imm` after `lui a0, 0x8014` (Cc). To make room, the editor writes a new list

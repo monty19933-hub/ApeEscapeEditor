@@ -56,6 +56,16 @@ export function readTitles(member: number, bytes: Uint8Array): string[] {
   return out;
 }
 
+/** The program with the same names in another order: at `n` the one that was at `from(n)`. */
+export function moveTitles(member: number, bytes: Uint8Array, from: (n: number) => number): Uint8Array {
+  const out = bytes.slice(), v = new DataView(out.buffer), start = (0x80140000 + v.getInt16(PROGRAMS[member].uses[0], true)) - BASE;
+  const texts: Uint8Array[] = [];
+  for (let i = 0, at = start; i < COUNT; i++) { const end = bytes.indexOf(0, at) + 1; texts.push(bytes.slice(at, end)); at = end; }
+  let at = start;
+  for (let i = 0; i < COUNT; i++) { const t = texts[from(i)]; out.set(t, at); at += t.length; }
+  return out;
+}
+
 /** The program with new names for some stages. */
 export function writeTitles(member: number, bytes: Uint8Array, names: ReadonlyMap<number, string>): Uint8Array {
   const p = PROGRAMS[member], titles = readTitles(member, bytes);

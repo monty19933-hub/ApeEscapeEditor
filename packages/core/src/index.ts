@@ -22,6 +22,8 @@ export * from './formats/terrain.js';
 export * from './project/textureEdits.js';
 export * from './game/stageTable.js';
 export * from './game/levelTitles.js';
+export * from './game/levelOrder.js';
+export * from './game/orderPrograms.js';
 export * from './game/storyEvents.js';
 export * from './game/objectTypes.js';
 export * from './game/objectLooks.js';

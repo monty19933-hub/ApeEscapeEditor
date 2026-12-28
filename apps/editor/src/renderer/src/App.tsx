@@ -5,6 +5,7 @@ import type { SurfaceName } from '@shared/api';
 import { AssetBar, Inspector, LevelBrowser, Toolbar } from './components/Panels';
 import { Viewport } from './viewport/Viewport';
 import { RandomLevels } from './components/RandomLevels';
+import { LevelOrder } from './components/LevelOrder';
 import { Randomizer } from './components/Randomizer';
 import { Toast } from './components/Toast';
 
@@ -94,9 +95,10 @@ export function App() {
         case 'duplicate': return editSelection('duplicateSelection');
         case 'fresh-level': return void st.freshLevel();
         // One window at a time.
-        case 'randomizer': return st.game && !st.landOpen ? st.setMixOpen(true) : undefined;
-        case 'random-level': return st.game && !st.mixOpen ? st.setLandOpen(st.areaId === null ? 'game' : 'level') : undefined;
-        case 'random-game': return st.game && !st.mixOpen ? st.setLandOpen('game') : undefined;
+        case 'level-order': return st.game && !st.landOpen && !st.mixOpen ? st.setOrderOpen(true) : undefined;
+        case 'randomizer': return st.game && !st.landOpen && !st.orderOpen ? st.setMixOpen(true) : undefined;
+        case 'random-level': return st.game && !st.mixOpen && !st.orderOpen ? st.setLandOpen(st.areaId === null ? 'game' : 'level') : undefined;
+        case 'random-game': return st.game && !st.mixOpen && !st.orderOpen ? st.setLandOpen('game') : undefined;
         case 'build': return void st.buildGame(false);
         case 'build-and-play': return void st.buildGame(true);
       }
@@ -137,6 +139,7 @@ export function App() {
         <Welcome onOpen={openDialog} />
       )}
       <Randomizer />
+      <LevelOrder />
       <RandomLevels />
       <Toast />
     </div>

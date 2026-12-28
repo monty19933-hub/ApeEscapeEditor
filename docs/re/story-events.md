@@ -65,6 +65,8 @@ single ones are the two races and Specter's Land. Checked by stepping through al
 level visited last and does not go round at either end. The last arena appears to the right of Specter's Land once all 204
 monkeys are caught (G).
 
+Where each place leads, what opens it and what follows it: [level-order.md](level-order.md).
+
 ## Training
 
 Finished trainings: bits of the u32 `0x800DFDCC`; bit of each training room `5C`…`62` at `0x800B38C0` = 1, 2, 3, 6, 4,

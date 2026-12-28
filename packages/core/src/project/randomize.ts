@@ -3,6 +3,7 @@ import { MONKEY_CLOTHES, MONKEY_GEAR, monkeyDress } from '../game/monkeyDress.js
 import { MONKEY_TRAITS, TEMPER_RANGE, type MonkeyTemper } from '../game/monkeyTemper.js';
 import { monkeyPaths, placesNear } from '../game/monkeyPaths.js';
 import { STAGE_NAMES } from '../game/levelNames.js';
+import { type OrderEdit, shuffledOrder } from '../game/levelOrder.js';
 import type { Level, Vec3 } from '../formats/level.js';
 import { type AssetRoom, groundLooks, objectBarrier, objectKinds, skyPieces } from './importAssets.js';
 import { type AddItemEdit, type AddObjectEdit, type CompileContext, type LevelEdit, type LookEdit, type MonkeyEdit, type RemoveEdit, compileLevel } from './levelEdits.js';
@@ -82,6 +83,12 @@ export class Mixer {
 
   /** Rooms that can be mixed. */
   get areas(): number[] { return this.rooms.map((r) => r.area); }
+
+  /** The order of the levels, if it is mixed. */
+  order(): (OrderEdit & { mix: string }) | undefined {
+    const dice = new Dice(this.mix.seed, 'order');
+    return this.mix.parts.includes('order') ? { type: 'order', order: shuffledOrder((from) => dice.pick(from)), mix: mixCode(this.mix) } : undefined;
+  }
 
   room(area: number): RoomMix {
     const { world, mix } = this, { level } = this.rooms.find((r) => r.area === area)!;
