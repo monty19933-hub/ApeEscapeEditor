@@ -14,17 +14,19 @@ describe('ways of moving things', () => {
     expect([0, 0.5, 1.5, 2.5, 3.5, 4.5].map((t) => placeAt(w, t)[1])).toEqual([0, -450, -900, -450, 0, -450]);
   });
   it('never shove whoever stands under a lift, at any pace and height', () => {
+    const shoved: string[] = [];
     let slower = 0;
     for (let up = 128; up <= 1536; up += 16) for (let speed = 100; speed <= 1500; speed += 50) {
       const { legs } = wayOf({ ...lift, stops: [[0, -up, 0]], speed, wait: 0 }), plain = Math.max(1, Math.round((up / speed) * 15));
       // As the game divides: 30 passes a second, two for each fifteenth. Its underside, from the ground it stands on.
       for (const [k, l] of legs.entries()) for (let t = 0; t <= 2 * l.frames; t++) {
         const y = k ? up - Math.trunc((up * t) / (2 * l.frames)) : -Math.trunc((-up * t) / (2 * l.frames));
-        expect(speed < 400 ? [123] : [122, 123], `${up} at ${speed}`).not.toContain(y);
+        if (y === 123 || (y === 122 && speed >= 400)) shoved.push(`${up} at ${speed}: ${y}`);
       }
       expect(legs[0].frames - plain).toBeLessThanOrEqual(6);
       if (legs[0].frames !== plain) slower++;
     }
+    expect(shoved).toEqual([]);
     expect(slower).toBeGreaterThan(50);
   });
   it('go round, back the same way, or start again', () => {
