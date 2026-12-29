@@ -237,6 +237,14 @@ describe.skipIf(!haveSource)('dressing monkeys', () => {
     expect(() => setTemper(own.slice(), { alert: 6 })).toThrow(/alert/);
   });
 
+  it('lets every monkey wake up, whatever its alertness: a sleeping one cannot be caught', () => {
+    // The game compares three times this distance (+0x1A) with how far away Spike is; the original has no waiting monkey with 0.
+    for (const { L, i } of real) for (const alert of [0, 1, 5]) {
+      const p = monkeyProfile(L, i, { temper: { alert } });
+      if (monkeyTemper(monkeyProfile(L, i)).alert !== alert) expect(words(p, 0x1a, 1)[0] * 3, `monkey ${i}, alertness ${alert}`).toBeGreaterThanOrEqual(300);
+    }
+  });
+
   it('gives a monkey that attacks at all its bare hands, and takes every chance from a harmless one', () => {
     const L = level(0x02), attacks = (attack: number) => { const w = words(monkeyProfile(L, 0, { clothes: 'green', gear: [], temper: { attack } })); return [0, 1, 2, 3, 4, 5, 6, 7].filter((a) => w[15 + a * 4] && w[16 + a * 4]); };
     expect(attacks(5)).toEqual([2, 7]);

@@ -67,3 +67,22 @@ A gadget swung upwards needs the right stick all the way up: the game takes the 
   (`0x800F44A0` = 2) and cannot move until its ride is over. New land there has no rails, so Spike sat for ever: found
   by playing the way from Natalie back, 2026-12-26. The build now leaves the wagon out of new land (`noWagons` in
   `packages/core/src/land/build.ts`). Of all 74 rooms with new land only `48` has a mechanism that holds Spike.
+
+## Monkeys that sit in something
+
+Four objects carry a monkey that no net reaches from the ground (tried on a mixed disc and, for the net alone, on the
+original, 2026-12-29). Records as above, 16 slots at `0x800E6960`.
+
+| rooms | object | what brings the monkey down | |
+|---|---|---|---|
+| `3D`, `3E` | `0x3F`, Specter's big robot | 20 hit points at +0x81, a club takes 4. After five blows the one in `3E` blew up and its monkey stood on the ground (seen once; the script did not net it afterwards). It jumps away after each blow, up to 3,700. The one in `3D` came down to 8 | G |
+| `09` | `0x4E`, haunted tree | blows of the club against the trunk (36 at +0x81, 4 each) shake the monkey down; then it was netted | G |
+| `05` | `0x01`, triceratops | 3 hit points at +0x81. Only its rider's own bombs (`0x4F`) take one: a bomb that touches a collider of kind 5 sets the word `0x80141158` (`0x8013EA38`), and kind 5 is the body of the objects `0x01`, `0x04`, `0x09` and `0x3F` (`0x80050FAC`) and its head (`0x8013E3D0`) | Cc |
+| `1D` | `0x07`, mammoth, with the gunner `0x1B` | nothing has to be beaten: with Spike put onto its back, the net caught the monkey in the barrel (in two playthroughs). How one gets up there was not found; blows of the club against its legs and plain pellets do nothing | G |
+
+The triceratops walks on a circle of 1,000 around the stump, and the bombs fly outwards and come to rest at about 1,460, where it does not
+get. How a player brings the two together was not found: standing in its way, blows of the club and pellets against the bombs did not do it.
+
+Two more monkeys were not caught by the test player on any disc: `1B` no. 0 (object `0x30`, like the rider of the triceratops) sits on a
+trunk at −3,560 and climbs to −5,560 as soon as Spike is near; `0E` no. 1 is shut in a golden coffin (mechanism 17 of the room, kind 45),
+which club, punch, net and Super Hoop do not open.

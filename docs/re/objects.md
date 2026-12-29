@@ -143,7 +143,7 @@ Columns: *Conf* = confidence of the name (H = in-game confirmed, M = model is un
 | 0x16 (22) | ninja (blue helmet) | enemy | L | `0x8013E134` | **overlay only**: 0x196 | 25–26 | 10 | 12 parts, 149 polys | 512/896/1024/1152 |
 | 0x17 (23) | spinning-top robot | enemy | L | `0x80054780` | EXE stub → overlay, stages C, 16 | 40 | 3 | 5 parts, 119 polys | 768 |
 | 0x18 (24) | Ghost | gimmick | M | `0x8013EFF8` | **overlay only**: 0x1A2 | 4B | 6 | 8 parts, 135 polys | 640/806/896/1241 |
-| 0x19 (25) | Round platform | platform | M | `0x80054CE0` | EXE stub → overlay, stages 4, 8, C, 10, 15, 1D | 0A, 15, 1F, 2C, 38, 4F | 7 | 2 parts, 36 polys | 256/512 |
+| 0x19 (25) | Round platform: **a monkey in a flying saucer starts here** ([below](#saucers)) | platform | M | `0x80054CE0` | EXE stub → overlay, stages 4, 8, C, 10, 15, 1D | 0A, 15, 1F, 2C, 38, 4F | 7 | 2 parts, 36 polys | 256/512 |
 | 0x1A (26) | Stone drum with a face | gimmick | M | `0x8013E2BC` | **overlay only**: 0x18F | 0E | 4 | 4 parts, 117 polys | 1536 |
 | 0x1B (27) | Monkey gunner (rides the mammoth) | enemy | M | `0x8013E174` | **overlay only**: 0x193 | 1D | 1 | 19 parts, 279 polys | 256 |
 | 0x1C (28) | Cratered ball | gimmick | M | `0x80140624` | **overlay only**: 0x199 | 1A | 1 | 1 parts, 112 polys | 256 |
@@ -181,7 +181,7 @@ Columns: *Conf* = confidence of the name (H = in-game confirmed, M = model is un
 | 0x40 (64) | ice block | gimmick | L | `0x8013DD40` | **overlay only**: 0x194 | 20 | 1 | 1 parts, 24 polys | 11264 |
 | 0x41 (65) | Speckled yellow rock (breakable) | gimmick | M | `0x8013FA24` | **overlay only**: 0x18D | 03 | 6 | 2 parts, 31 polys | 256 |
 | 0x43 (67) | green crystal | gimmick | L | `0x80055174` | **main EXE (global)** | 51–53 | 3 | 1 parts, 66 polys | 256 |
-| 0x44 (68) | Igloo | gimmick | M | `0x80054E34` | EXE stub → overlay, stages B, C | 1D, 1F | 7 | 7 parts, 46 polys | 256 |
+| 0x44 (68) | Igloo (solid: keeps Spike 330 from its middle, G) | gimmick | M | `0x80054E34` | EXE stub → overlay, stages B, C | 1D, 1F | 7 | 7 parts, 46 polys | 256 |
 | 0x45 (69) | drum / gong | gimmick | L | `0x8013D9D8` | **overlay only**: 0x197 | 2A, 2C | 4 | 5 parts, 65 polys | 2816/5376 |
 | 0x46 (70) | Blue and white fish | enemy | M | `0x8013E090` | **overlay only**: 0x191 | 14, 66 | 8 | 4 parts, 62 polys | 371/550 |
 | 0x47 (71) | purple bat | enemy | M | `0x800547F0` | EXE stub → overlay, stages 11, 1B | 2E–2F, 33 | 14 | 12 parts, 59 polys | 256/384/512/640 |
@@ -371,6 +371,12 @@ Half-done:
 1. **Type names (§2.3, §2.4)** are read off model renders only. No handler was traced far enough to confirm behaviour (enemy vs. platform vs. prop), and record fields `a4`/`a6`/+0x0C/+0x10 are understood only through two helper calls. Names marked H in the table were seen in the game.
 2. Types ≥ 0xB7 and the resource types: which overlay function consumes each one was not traced.
 3. The per-monkey "caught" bits in the save data and the monkey behaviour tables (monkey section header +0x08…+0x24) were not found, so "adding a monkey" is confirmed only for the level file and the stage total (level-format.md §9.3).
-4. Collision: block E types other than 3 and the meaning of zone types 0/2/3/8 are open (level-format.md §5.4, §5.5). Curved ramps and tubes: solved, §5.4a.
+4. Collision: block E types other than 3 and the meaning of zone types 0/8 are open, 3 is a guess, 2 is a conveyor belt (level-format.md §5.4, §5.5). Curved ramps and tubes: solved, §5.4a.
 
 Next steps, in order: (a) in-game test of one appended item, one appended object record with the record table moved (`rec_off`), and one added monkey plus the member 0x16 total; (b) trace the three global handlers (`0x80053550`, `0x80053E98`, `0x80055174`) to name their record fields; (c) confirm type names with emulator screenshots per area; (d) find the monkey capture flags.
+
+## Saucers
+
+**G, in-game** (`4F`, played on a mixed disc). Object type 0x19, the red round platform (rooms `0A`, `15`, `1F`, `2C`, `38`, `4F`), is a launch pad. A monkey waits under it and takes off in a saucer when Spike comes near. It circles 250 to 870 above the ground, up to some 1,300 from its pad towards Spike, 25 to 35 a pass, and never keeps its height. Shots of the slingback bring it down (it smokes after a hit); then the monkey sits dazed on the ground for some 60 to 70 passes and runs. Its state byte stays 4 all the time, so a script tells the two apart by the height: whoever flies bobs up and down in every pass.
+
+**The slingback's shot** starts at the eye of the target view, 200 above Spike's feet, and flies dead straight, 205 a pass, without falling. Its place stands at `0x800BF30C` (3 × s16).

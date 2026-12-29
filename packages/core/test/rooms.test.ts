@@ -15,6 +15,7 @@ import type { Vec3 } from '../src/formats/level.js';
 import { hiddenPos, LEVEL_MAX_BYTES, LevelEdit, MAX_OBJECTS_PER_AREA, spawnedObjectCount, applyLevelEdits, exitReach, freshLevelEdits, roomUsage } from '../src/project/levelEdits.js';
 import { Project } from '../src/project/project.js';
 import { compileOverrides } from '../src/build/build.js';
+import { CASTLE_LOCK_ROOM, CASTLE_STAGE, withoutCastleLock } from '../src/game/castleLock.js';
 import { SOURCE_BIN, allRooms, haveSource, tempDir } from './fixture.js';
 
 const rooms = haveSource ? allRooms() : [];
@@ -187,6 +188,23 @@ describe.skipIf(!haveSource)('every room', () => {
     expect(() => applyLevelEdits(level.bytes, level, [extra])).toThrow(/Bouncing ball of leaves: one more than the room came with/);
     const out = parseLevel(applyLevelEdits(level.bytes, level, [{ type: 'remove', area: 0x07, kind: 'object', index }, extra]));
     expect(out.objects.filter((o) => o.type === 0x50)).toHaveLength(2);
+  });
+
+  it('takes the fatal catch out of Crumbling Castle: two counters open the gates, and nobody is locked', () => {
+    const level = room(CASTLE_LOCK_ROOM), free = parseLevel(withoutCastleLock(level)!);
+    const record = (l: typeof level, i: number) => { const v = new DataView(l.bytes.buffer, l.bytes.byteOffset), at = l.sections[4].offset + 4 + l.gimmicks.groups.length * 8 + i * 24; return Array.from({ length: 12 }, (_, j) => v.getInt16(at + j * 2, true)); };
+    expect(record(free, 9)).toEqual([0, 0, -1, 0, 1, 5, 6, 0, 0, 0, 0, 0]);
+    expect(record(free, 10)).toEqual([0, 0, -1, 0, 1, 5, 7, 0, 0, 0, 0, 0]);
+    // The display beside the gates still reads the first one, and the gates are the ones it stands next to.
+    expect(record(free, 13).slice(0, 6)).toEqual([28, 0, -1, 0, 5, 9]);
+    expect([6, 7].map((i) => record(free, i)[0])).toEqual([101, 101]);
+    // Only the pair and the size of its two groups are changed: as many objects as before, in as many groups.
+    expect(free.gimmicks.groups.filter((g) => g.count).reduce((n, g) => n + g.count, 0)).toBe(level.gimmicks.groups.reduce((n, g) => n + g.count, 0));
+    expect(free.gimmicks.groups.find((g) => g.first === 9)!.count).toBe(2);
+    expect(withoutCastleLock(free)).toBeUndefined();
+    // No other room locks him without a scene: there, the word after the number of catches names one.
+    const watcher = (l: typeof level) => Array.from({ length: l.gimmicks.records }, (_, i) => record(l, i)).filter((w, _, all) => w[0] === 0 && w[2] === -1 && w[5] > 0 && w[5] < 6 && all[w[4]]?.[0] === 0 && all[w[4]]?.[2] === -1 && w[4] > 1 && w[8] > 0);
+    expect(rooms.flatMap((r) => watcher(r.level).filter((w) => w[6] < 1).map(() => r.area.id))).toEqual([CASTLE_LOCK_ROOM]);
   });
 
   it('moves the route of an object along with it, without touching others on the same route', () => {
@@ -397,6 +415,16 @@ describe.skipIf(!haveSource)('projects', () => {
     p.setEdits([{ type: 'position', area: 4, kind: 'item', index: 0, pos: [99999, 0, 0] }]);
     const img = new BinImage(SOURCE_BIN);
     expect(() => compileOverrides(p, img, Hed.read(img))).toThrow(/^Molten Lava, Room 2: .*too far/);
+    img.close();
+  });
+
+  it('frees Crumbling Castle from its fatal catch when any room of that level is changed, and no other level', () => {
+    const p = create(), img = new BinImage(SOURCE_BIN), hed = Hed.read(img), member = rooms.find((r) => r.area.id === CASTLE_LOCK_ROOM)!.area.levelMember!;
+    const edit = (area: number): LevelEdit => ({ type: 'remove', area, kind: 'item', index: 0 });
+    p.setEdits([edit(rooms.find((r) => (r.area.info & 0xffff) === CASTLE_STAGE && r.area.id !== CASTLE_LOCK_ROOM && r.level.items.length)!.area.id)]);
+    expect([...compileOverrides(p, img, hed).get(member)!]).toEqual([...withoutCastleLock(room(CASTLE_LOCK_ROOM))!]);
+    p.setEdits([edit(1)]);
+    expect(compileOverrides(p, img, hed).has(member)).toBe(false);
     img.close();
   });
 

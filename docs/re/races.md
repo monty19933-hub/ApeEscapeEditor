@@ -29,6 +29,21 @@ Jake about 35, Spike running 30, Spike with the Super Hoop 62. So Jake is faster
 anybody with the hoop: the hoop wins, as in the original. Way from start to finish: originals 57,306 (`13`) and
 50,485 (`24`); new tracks 54,000–64,500.
 
+## The original second track asks for the Sky Flyer
+Measured on the original land of `24` (a mixed game keeps it), 2026-12-28:
+
+* Six steps on the way are **exactly 1,024 high**, and so are the three at the end: ground (−2,560) → one of two columns that go
+  round the middle one (volumes 19 and 20, half 512, radius 1,600, about 27 units a pass) → the middle column (−4,608) → the
+  finish (−5,632), which is also 1,312 away. A double jump reaches 590 (C, G).
+* The Sky Flyer lifts him 1,061 at most, whatever the speed of the turning (3–8 passes a turn tried), and he is above 1,024
+  after 800–1,100 units. Whoever meets the wall earlier loses his speed and slides down (G).
+* **Falling off this track ends the race**, and he is back in the Time Station (G). The race does not end by itself while Spike
+  stands still (watched for 35 s).
+
+**Nobody can get there without the flyer, in any order of the levels.** The race comes after the twelfth place. The flyer training
+comes before the first level with a stage number of `0C` or more, and only ten of the levels have a smaller one, so at least two
+of the twelve bring it (`FIRST_WITH`, `RACE_AFTER` in `packages/core/src/game/levelOrder.ts`).
+
 ## The little map
 A picture of the room's pack with its palette at (432, 255) and its image at x = 384: `13` 64×128 dots, `24` 96×96.
 One dot = 256 units; the middle of the room is at dot (32, 68) and (40, 40) (C). New tracks get a new map

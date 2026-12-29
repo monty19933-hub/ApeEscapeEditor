@@ -137,6 +137,48 @@ Monkeys flee: walking up the bridge from entrance 0 made monkey 0 run off to x �
 
 `0x800F51A8…AB` = gadgets on Triangle, two more buttons and Cross (−1 = empty), `0x800F51C4` = bit per gadget owned. Numbers: 0 Stun Club, 1 Time Net, 2 Monkey Radar, 3 Slingback Shooter, 4 Super Hoop, 5 Magic Punch, 6 Sky Flyer, 7 RC Car. Writing both and pressing the button gives Spike the gadget. With the radar out (right stick) and a monkey in view, L2 lights up and shows its card (level-format.md §6.3).
 
+### 7.3 How far Spike gets — G
+
+Measured in passes of the main loop (30 a second) on flat ground, stick full.
+
+| Move | Up | Far | Passes |
+|---|---|---|---|
+| run | – | 30–31 a pass | – |
+| jump, running | 380 | 811–837 | 27 |
+| jump, standing | 382 | 255 | |
+| double jump, running, second press at once | 637 | 1,004 | 38 |
+| … second press at pass 14 / 20 | 656 / 526 | 1,149 / 1,279 | |
+| double jump from standing, second press at 12 / 18 | 657 / 591 | 700 / 780 | |
+| Sky Flyer from the ground, on the spot | 1,077 (pass 43) | 1,164–1,536 | |
+| double jump, then Sky Flyer at pass 20 / 24 | 1,091 / 989 | 1,681 / 2,410 | sinks 20 and flies 24–28 a pass |
+| out of the water (he floats 155 below the surface) | 381, double 638–655 | | |
+
+Double jump from standing, height at a distance: 45→380, 107→556, 185→645, 280→650, 390→570, 512→403, 636→150.
+
+Speed by stick: 1.0 → 31 after eleven passes, 0.9 → 15, 0.8 → 11, 0.7 → 8, 0.65 → 6, 0.6 → 5, 0.55 → 3, 0.5 → 2, 0.45 → 1, 0.4 → 0. After letting go he slides 68, 18 and 11 at the first three. In the air his speed changes by 1 a pass. On a slide he slips off even when standing still, and he cannot jump up from one.
+With the Super Hoop he runs 62 a pass. A fleeing monkey runs 28–38 a pass, so on foot he only catches it where it has to
+turn round; one that runs in circles needs the hoop.
+
+**Poles and trunks** (rooms `08` and `06`, 2026-12-28). He takes hold when he jumps at one from about 330 away (one press of R1, stick
+towards it). `0x800F44A0` is then **5** (6 on a [bar](moving-things.md#5-bars-kind-0xe-shape-0x52-c-g), 0 otherwise). Stick up
+climbs 15 a pass, stick down slides 18 a pass; to the sides nothing happens, he cannot go round it.
+
+| Shape | Where | At the top |
+|---|---|---|
+| 0x59, iron pole (block C, 64 × height × 64) | `08`, `0B` (2), `11`, `12`, `16` (3), `2B`, `2C`, `3A` (2), `4D` (3) | he stops with his feet 256 below its top and has to jump off |
+| 0x3B, trunk or post (block C, and in the grid of `01` and `1D`) | `01`, `02`, `06`, `09`, `14`, `15`, `17`, `1D`, `27`, `36`, `50` | he swings himself up and stands on it |
+
+A jump off the pole with R1 and the stick, measured from where he hangs (second press at pass 11); far → up:
+
+| Direction | One press | Two presses |
+|---|---|---|
+| away, to the side he hangs on | 225→179, 351→114, 507→−145 | 412→342, 535→443, 694→356, 879→73, 972→−141, 1251→−1075 |
+| to the side | 97→197, 226→27, 348→−330 | 189→443, 255→469, 414→382, 599→99, 692→−115, 878→−689 |
+| past the pole | – | goes 208 back first: 43→454, 217→269, 397→−111 |
+
+**Monkeys under a ceiling** (`08`, 0 and 1): they walk along the underside of a net at −3968. The ground query finds nothing for
+them nearby; the platform below is 864 lower, just in reach of a double jump with the net (caught that way, G).
+
 ## 8. Tests and results
 
 ### 8.1 Collect test (`gameplay.py collect OUTDIR [--cue X] [--teleport]`)

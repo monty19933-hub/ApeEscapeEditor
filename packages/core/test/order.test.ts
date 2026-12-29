@@ -29,6 +29,13 @@ describe('level order rules', () => {
     expect(trainingsBefore(HAND).map((t) => t.length)).toEqual([0, 5, 0, 1, ...Array(14).fill(0)]);
     expect(trainingsBefore(LEVEL_ORDER).map((t) => t.length).join('')).toBe('010101100010000100');
   });
+
+  it('brings the Sky Flyer before the second race, whose steps are too high without it', () => {
+    // The worst order one can make by hand: all levels that bring few trainings first.
+    const late = [...LEVEL_ORDER].sort((a, b) => trainingsFor(a) - trainingsFor(b));
+    expect(orderProblem(late)).toBeUndefined();
+    for (const order of [late, LEVEL_ORDER, HAND]) expect(trainingsBefore(order).slice(0, RACE_AFTER[1] + 1).flat()).toContain(4);
+  });
   it('says what is wrong with an order', () => {
     expect(orderProblem([2, 1, ...LEVEL_ORDER.slice(2)])).toMatch(/has to stay first/);
     expect(orderProblem([1, 1, ...LEVEL_ORDER.slice(2)])).toMatch(/exactly once/);

@@ -64,7 +64,9 @@ OVERRIDES = {
     "Display": {"ScreenshotMode": "InternalResolution", "ShowFPS": "false", "VSync": "false",
                 "ShowOSDMessages": "false", "ShowStatusIndicators": "false"},
     # With AE_SOUND_OUT=<file> the sound goes into that file (soundtap.c); the loudspeaker stays silent either way.
-    "Audio": {"OutputMuted": "false" if os.environ.get("AE_SOUND_OUT") else "true",
+    # Otherwise no audio device at all: when macOS' audio service hung (2026-12-28), every new start hung with it.
+    "Audio": {"Backend": "Cubeb" if os.environ.get("AE_SOUND_OUT") else "Null",
+              "OutputMuted": "false" if os.environ.get("AE_SOUND_OUT") else "true",
               "OutputVolume": os.environ.get("AE_SOUND_VOLUME", "100")},
     "InputSources": {"SDL": "false"},
     "Debug": {"EnableGDBServer": "true", "GDBServerPort": str(GDB_PORT)},
@@ -688,7 +690,12 @@ class Emu:
                         return TICK_CODE <= g.regs()["pc"] < TICK_CODE + 0x2C
                 return False
             self.poke(TICK_COUNT, bytes(4))
-            self._until(held, stall, "it never came to its main loop")
+            try:
+                self._until(held, stall, "it never came to its main loop")
+            except TimeoutError:
+                # A film or a loading: let go again, or the game would wait for ever once it is back in its main loop.
+                self.poke(TICK_COUNT, struct.pack("<I", 0x7FFFFFFF))
+                raise
             self.holding = True
             n -= 1
         if n > 0:

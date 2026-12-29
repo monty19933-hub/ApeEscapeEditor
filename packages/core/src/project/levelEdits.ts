@@ -659,8 +659,8 @@ function repaintGround(v: DataView, at: { cells: number; palette: number }, leve
   const words = [word(main), word(second)];
   for (const i of drawn) {
     const other = tileOf(t.cells[i]) === common ? 0 : 1;
-    // Bit 2 is how the cell is split when seen from afar.
-    v.setUint32(at.cells + i * 4, ((t.cells[i] & 0xffff0004) | words[other]) >>> 0, true);
+    // Bit 2 is how the cell is split when seen from afar; bits 10-15 say where it is a hole (four drawn cells in 0x0B).
+    v.setUint32(at.cells + i * 4, ((t.cells[i] & 0xfffffc04) | (words[other] & 0x3fb)) >>> 0, true);
     for (const c of t.cellColors.subarray(i * 8, i * 8 + 8)) if (uses[c]) uses[c][other]++;
   }
   const light = (c: number[]) => c[0] + c[1] + c[2];

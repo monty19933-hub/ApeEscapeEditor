@@ -236,7 +236,9 @@ class End(bosses.Fight):
         """The racing car: out of its line just before it charges, and at its crystal once it has crashed."""
         self.menu(CLUB, HOOP, SLING, NET); self.hold(CLUB); C = 0x80142280; wind = 0; line = None; end = time.time() + 150
         if self.at[0] < 700 and self.e.read_mem(C + 0x66, 1)[0]:
-            self.to((-1088, -2272, -4928)); self.pic('before the arena'); self.walk((-300, -5000), (300, -5000), (900, -5000), near=200)
+            if self.at[0] < -1100:                       # else he is back from a fight that was not over in time
+                self.to((-1088, -2272, -4928))
+            self.pic('before the arena'); self.walk((-300, -5000), (300, -5000), (900, -5000), near=200)
         while self.here() and time.time() < end:
             b = self.e.read_mem(C, 0x80); px, _, pz = struct.unpack_from('<3i', b, 4); hz = struct.unpack_from('<h', b, 0x44)[0]; st = struct.unpack_from('<h', b, 0x58)[0]; hp = b[0x66]; loops = self.e.r32(emu.LOOPS); q = self.at
             self.tell(hp, f'the car has {hp} left')
@@ -271,6 +273,9 @@ class End(bosses.Fight):
         """Five doors; the one to the castle (0x4E) opens by itself once Natalie and the Professor are free."""
         self.menu(CLUB, HOOP, SLING, NET); to = self.goal
         if to in (0x48, 0x47):
+            if self.at[1] > -300 and abs(self.at[0]) < 3400 and self.at[2] < 4000:      # on the low ground, which the way finder does not know: up the ramp on the left
+                x, _, z = self.at
+                self.walk(*[(0, -3000)] * (z < -3500), *[(1500, -1500)] * (x > 1800), *[(0, -1500), (-1500, -800)] * (z < -1000), *[(-600, 700)] * (z > 900 and x > -1100), (-1200, 600), (-2400, 1200), (-2400, 3000), (-1800, 4400), near=200)
             x = -3840 if to == 0x48 else 3840; self.to((x, -1024, 6400), near=150); self.walk((x, 6900), near=100)
         elif to == 0x46:
             self.to((2500, 0, -1200), near=150); self.walk((3300, -1280), (4200, -1280), (5500, -1280), near=130)
@@ -489,6 +494,11 @@ def door(p, to, seconds=90):
     p.exact(False)
 
 
+def on_foot(p, a):
+    """Whether the player finds its own way through a room; the others are played by the scripts above."""
+    return a in p.rooms and a not in getattr(p, 'scripted', ())
+
+
 def catch(p):
     """All monkeys of a room, with a few fresh starts. Remembers the room if somebody got away for good."""
     here = p.area; missed = p.__dict__.setdefault('missed', set()); missed.discard(here)
@@ -513,7 +523,7 @@ def again(p):
                 p.settle('the Time Station', lambda: p.area == 0x58 and p.mode in bosses.ONFOOT, 100); return True
             if to is None or not p.missed:
                 break
-            if here in p.rooms:
+            if on_foot(p, here):
                 door(p, to)
             else:
                 end = End(p); end.goal = to; end.play(200)
@@ -525,16 +535,18 @@ def again(p):
 def last_level(p, start=0, all_monkeys=False):
     """From the gate room to Specter's robot and the credits, as the game goes: every door on foot, every fight fought."""
     for k in range(start, len(ROUTE) - 1):
-        here, to = ROUTE[k], ROUTE[k + 1]
+        here, to = ROUTE[k], ROUTE[k + 1]; p.step = k
         if p.area != here:
             p.say(f'   in {p.area:02x} and not in {here:02x}'); return False
         p.say(f'-- {here:02x} -> {to:02x}, events {p.e.read_mem(EVENTS, 14).hex(" ")}')
         if here in RIDES:
             p.pic(f'ride {here:02x}'); ride(p)
-        elif here in p.rooms:
+        elif on_foot(p, here):
             p.settle('the room', lambda: p.mode in bosses.ONFOOT, 40); p.pic(f'room {here:02x}')
             if all_monkeys:
                 catch(p)
+            if hasattr(p, 'errand'):                      # on the original land there is more to do than to walk
+                p.errand(to)
             door(p, to)
         else:
             end = End(p); end.goal = to; end.play(200)

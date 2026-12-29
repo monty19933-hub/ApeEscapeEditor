@@ -35,6 +35,7 @@ import { TITLE_MEMBERS, writeTitles } from '../game/levelTitles.js';
 import { isGameEdit, type OrderEdit } from '../game/levelOrder.js';
 import { orderPrograms } from '../game/orderPrograms.js';
 import { switchesPulled } from '../game/storyEvents.js';
+import { CASTLE_LOCK_ROOM, CASTLE_STAGE, withoutCastleLock } from '../game/castleLock.js';
 import type { LandEdit } from '../land/build.js';
 
 export interface BuildOptions {
@@ -274,6 +275,11 @@ export function compileProject(project: Project, img: BinImage, hed: Hed, fromOu
       // Counted in the finished room: a level whose rooms hold fewer monkeys than it asks for could never be completed.
       const d = parseLevel(overrides.get(member)!).monkeys.spawns.length - level.monkeys.spawns.length;
       if (d) stageDelta.set(areas[areaId].info & 0xffff, (stageDelta.get(areas[areaId].info & 0xffff) ?? 0) + d);
+    }
+    // Whoever changes something in Crumbling Castle gets it without the original's one fatal catch.
+    if ([...byArea.keys()].some((a) => (areas[a].info & 0xffff) === CASTLE_STAGE)) {
+      const member = areas[CASTLE_LOCK_ROOM].levelMember!, free = withoutCastleLock(parseLevel(original(member)));
+      if (free) overrides.set(member, free);
     }
     if (texts.sectors.length) overrides.set(HINT_TEXT_MEMBER, texts.appendTo(original(HINT_TEXT_MEMBER)));
     const stageEdits = edits.filter((e): e is StageEdit => e.type === 'stage');

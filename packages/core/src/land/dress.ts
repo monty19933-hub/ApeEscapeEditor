@@ -46,7 +46,7 @@ export function plantSpots(level: Level): Vec3[] {
   const { collision: c } = level, still = (v: Volume) => (v.flags & STILL) !== 0 && v.kind === 0, zone = (v: Volume) => v.kind === 9 && (v.flags & 0x8000) !== 0;
   // Zones are not things: water, deadly ground (which `Footing` knows) and places where the camera changes.
   const movers = c.volumes.filter((v) => !still(v) && !zone(v)), moving = new Set(movers.map((v) => v.instance).filter((i) => i >= 0));
-  const foot = new Footing({ ...level, collision: { ...c, volumes: c.volumes.filter((v) => still(v) || zone(v)) } }, true, false), drawn = drawnAt(level, moving);
+  const foot = new Footing({ ...level, collision: { ...c, volumes: c.volumes.filter((v) => still(v) || zone(v)) } }, true, false, false), drawn = drawnAt(level, moving);
   // Not every room has a grid of solid blocks, so the search goes as far as any of its ground.
   const boxes = [[c.origin[0], c.origin[1], c.w * 512, c.h * 512], ...(level.terrain ? [[...level.terrain.origin, level.terrain.w * 512, level.terrain.h * 512]] : []), ...c.volumes.filter(still).map((v) => [v.pos[0] - v.p[0], v.pos[2] - v.p[2], v.p[0] * 2, v.p[2] * 2])].filter((q) => q[2] > 0 && q[3] > 0);
   if (!boxes.length) return [];

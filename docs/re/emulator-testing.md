@@ -44,7 +44,7 @@ Test runs do not show up on the desktop. `emu.py` loads `research/hidewin.m` (co
 * the program is of the type "background only": no Dock icon, and it never becomes the front app (157 of 157 samples during a boot showed the app the user was in);
 * the copy's Info.plist gets `LSUIElement`, for which its program file is re-signed (ad hoc) once.
 
-`AE_EMU_SHOW=1` starts it normally, to watch a test. Sound is always off.
+`AE_EMU_SHOW=1` starts it normally, to watch a test. Sound is always off: the copies use DuckStation's "Null" audio, so that they start even when the sound service of macOS hangs (2026-12-28). Only `soundtap.c` (`AE_SOUND_OUT`) needs the real one.
 
 `Emu.wait_frames` raises `TimeoutError` when the game's frame counter stands still for 20 s (it crashed). The registers at the crash are in the thread block, `*(*(0x80000108)) + 8`: 32 registers, EPC, HI, LO, SR, CAUSE.
 
@@ -101,10 +101,12 @@ Two mechanisms, both use the game's own code paths:
 ## 6a. Playing for real (C, 2026-12-26)
 
 * **Shared memory.** `research/sharemem.c` maps the game's RAM into a file (`<emulator dir>/memory.bin`, RAM at offset 0). Reading and writing no longer stops the game, and a run can be watched from outside. The GDB stub is only used for breakpoints.
-* **Exact steps.** `Emu.ticks(n)` makes the main loop wait for a counter, so the game does exactly n passes. Switch it on (`with e.frozen():`, `e.exact`) only in a running room. While the game shows a catch or loads, its main loop stands still and `ticks` ends with a `TimeoutError`: no crash.
+* **Exact steps.** `Emu.ticks(n)` makes the main loop wait for a counter, so the game does exactly n passes. Switch it on (`with e.frozen():`, `e.exact`) only in a running room. While the game shows a catch or loads, its main loop stands still and `ticks` ends with a `TimeoutError`: no crash. (Until 2026-12-28 such a try never let go again: once the scene was over the game waited for ever, which looked like a hang in the Time Station after Specter's robot. `pc` between 0x8000FF88 and 0x8000FFB4 = held by the harness.)
 * **The pad** is a buffer of bytes at `0x800E52D0`. Sticks: 0x80 in the middle. Spike runs only with the stick pushed all the way.
 * **Where the camera looks**: from its place `0x800F45A8` to Spike. The stored angle `0x800C0FDC` is up to 155° off after an arrival.
 * **Choosing a level** is a program of its own: member 0x189 at `0x80136000`, mode 7. It asks `0x800976B8` whether a training comes first (story-events.md).
+* **Leaving a level** without finishing it (G): START, SQUARE (Exit), UP (Yes), CROSS, each for 5 frames with 60 between; the game goes to the choice of a level (`leave()` in `research/play_game.py`). Count frames, not seconds: at eight times the speed a press of 0.12 s lasts almost 60 frames, and an UP that long jumps back and forth between Yes and No.
+* **The player can be corrected while a long game runs:** with `PLAY_RELOAD=1` the scripts are read anew at every level, and where Spike is stuck the game waits up to 90 minutes for a changed file (`mend()`). So never leave a script half edited meanwhile.
 * A level's monkeys come with the level. After a jump into a room of another level there are none, so anything about monkeys needs `boot_to_gameplay`.
 * Scripts: `play_game.py` plays level after level (`--chain` through the Time Station, `--quick` one monkey each, `--courses` for the races), `walk_ways.py` walks every way between two doors, `catch_all.py` catches all monkeys of every room.
 

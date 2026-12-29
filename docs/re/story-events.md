@@ -18,7 +18,7 @@ word 4 = state, word 5 = event. It is loaded when Spike enters (`0x8005B418`) an
 | 7 | `45` | gate opened |
 | 8 | `46` | racing car beaten: set on the way out to `45` (G, [bosses.md](bosses.md)) |
 | 12 | `57` | last fight won; a saved game keeps it (G) |
-| 13 | `55` | switch pulled |
+| 13 | `55` | switch pulled: the red target high up at (768, −6304, −240) shot with the slingback. It switches off the columns under the two red pads in `4F`, whose monkeys then take off in their saucers; with both caught the gate from `4F` to `50` opens (G) |
 
 * The gate in `45` (program `0x19F`) opens after events 4 and 5; its ways out need event 8 (Cc). The way to the racing car
   in `46` is barred until event 4, so the order is `48` … `4C`, `47`, `46`, `4D`, `4E`. Played that way from the first
@@ -31,18 +31,45 @@ word 4 = state, word 5 = event. It is loaded when Spike enters (`0x8005B418`) an
 
 ## Watchers: objects that wait for monkeys
 
-Some rooms have an object that waits until enough monkeys of the room are caught, then switches things on, starts a
+Some rooms have an object that waits until enough monkeys are caught, of the room or of the whole level
+([level-format.md §7.0](level-format.md), counter), then switches things on, starts a
 camera scene and writes 7 into the lock word `0x800F4450` (Cc). The scene's end clears it (`0x8004D4DC`). How many are
 caught: table at `*(0x800F4350 + 0x220)`, 24 bytes per entry, +0x16.
 
 | program | waits for | seen in |
 |---|---|---|
-| room program, `0x80142740` | caught > word 5 of its record; scene = word 6 − 1 | `2D` (G: catching all five starts it) |
+| room program, `0x80142740` | caught > word 5 of its record; scene = word 6 − 1, none if word 6 ≤ 0 | `2D` (G: catching all five starts it), `2E` (below) |
 | room program, `0x80143344` | the same, three scenes one after another | code only |
 | main, `0x80092FBC` | caught ≥ word 5; skipped if word 4 < 0 | code only |
 | main, `0x80093110` | state of the entry = 1; skipped if word 4 < 0 | code only |
 
 The lock is written even if there is no such scene. New land therefore keeps every scene ([land.md §2](land.md)).
+
+**A mistake of the original game, in Crumbling Castle — C, G (2026-12-28).** In room `2E` the watcher (record 10: `0 0 -1 0 9 4 -1 6 7`)
+looks at record 9, which counts the caught monkeys of the *whole level* (`0x80097504`: the rooms' saved states at
+`0x800DFE00 + 24 × room`, and the actors of the current room). At the fifth it opens the two gates 6 and 7 – and writes the lock although
+its word 6 is −1, so there is no scene whose end would clear it. **Whoever catches the fifth monkey of the level in this room is
+locked for good**: the game runs on, but stick and buttons do nothing. Seen on the untouched original (four catches set in the saved
+states of `2D`, the fifth made with the net; still locked 1,300 passes later) and twice on a mixed disc in ordinary play. If the fifth
+is caught in another room, `0x801426B4` opens the gates on entering, without the lock. The other thirteen rooms with this watcher
+(`18 19 1A 2D 33 38 39 3A 40 41 42 43 4F`) name a scene that exists. New land keeps the mechanisms, so random levels had the mistake too.
+
+**The build corrects it** (`castleLock.ts`) as soon as anything in the level is changed, with data alone: record 9 is a counter (group 2,
+`0x80090D94`: word 4 = 1 counts the whole level, word 5 how many, word 6 the record to switch on), and it locks nobody. Both records
+become such counters, `0 0 -1 0 1 5 6` and `0 0 -1 0 1 5 7`, group 2 gets both and group 3 none. The display (record 13) reads the count from
+record 9 as before. In-game: fifth catch in `2E`, both gates open, no lock, Spike runs and jumps (G).
+
+## The tower of Crumbling Castle
+
+The way to the boss in `30` is exit 3 of `2D`, and that one has type 3: standing on it does nothing. **It opens once the red target in room
+`31` has been hit** (record 0 there, look 45, at 3056, −5280, 4864) — C (code) and G, on the original and on a mixed disc alike.
+
+* The castle's own program in `31` (`0x80143068`) watches that switch, moves two pieces and sets the word `0x800AFA20` to 1.
+* On entering `2D` (`0x8014318C`) the word is looked at: with it, every exit of type 3 becomes one of type 0, a ball of 512 around the
+  tower door, and the object that stands there is taken away. Coming in by start 0, as at the beginning of the level, sets the word back to 0.
+* `2E` has two pieces that move when the word is set (`0x80143248`).
+
+With 20 monkeys caught and the word 0, Spike stands before a closed door; with the word 1 he is in `30` as soon as he comes near.
 
 ## When a level is over
 
@@ -55,7 +82,13 @@ The lock is written even if there is no such scene. New land therefore keeps eve
 | stages `0x18`–`0x1D`, Specter's last levels | event 3 (robot in `56`) **and** enough monkeys |
 | all others | enough monkeys; on a second visit (`0x800F447E` = 1 or 2) all of them |
 
-So in those three places catching monkeys alone never ends the level, on the original disc as well.
+So in those three places catching monkeys alone never ends the level, on the original disc as well. This is only what a **catch** asks.
+**Beating the boss ends Crumbling Castle and TV Tower by itself, however many monkeys are caught** — G, on the original: the knight
+beaten with 5 of 20 and the ship with 4 of 12, both levels count as done (state 2) and Spike is in the Time Station.
+
+It has to be so: `2D`, `3F` and `42` each have a monkey in a metal box that only the Magic Punch opens ([level-format.md §7.0](level-format.md)),
+and the punch comes only after Specter's Land has opened ([trainings.md](trainings.md)). On a first visit 19 of 20 and 10 of 12 can be caught.
+The gate to the boss of TV Tower (records 3 and 4 of `42`) opens at six, counted over the whole level.
 
 ## Choosing a level
 

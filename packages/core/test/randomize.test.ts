@@ -162,7 +162,11 @@ describe.skipIf(!haveSource)('mixing the game', () => {
       [0x03, [2656, -3328, -960], [3168, -3072, -1440], false], [0x0e, [-32, -3584, 11776], [-192, -3840, 11648], false],
       [0x3a, [-1152, -1536, -2752], [-864, -1536, -2752], false], [0x4e, [-224, -3456, 9664], [-32, -3584, 10368], false],
       [0x43, [-2784, -6528, 1536], [-2784, -6720, 1536], false],
+      // Fences, from both sides (2026-12-28). Their lines were taken for something to hang on to before.
+      [0x0b, [3840, -2112, 2822], [3840, -2112, 3322], false], [0x0b, [3840, -2112, 3322], [3840, -2112, 2822], false],
+      [0x0b, [7418, -2112, 4352], [6918, -2112, 4352], false], [0x15, [-1798, -5120, -1280], [-2298, -5120, -1280], false],
     ];
+    expect(new Footing(entry(0x0b).level, false, true, false).walk([3840, -2112, 2822], [3840, -2112, 3322])).toBe(true);
     for (const [area, a, b, ok] of steps) expect(new Footing(entry(area).level).walk(a as Vec3, b as Vec3), `${area}: ${a} to ${b}`).toBe(ok);
   });
 
@@ -223,6 +227,11 @@ describe.skipIf(!haveSource)('mixing the game', () => {
     const vram = uploadedVram(after, parsePack(c.pack!)), main = groundLooks(after)[0].tile!, want = groundLooks(entry(from).level)[0].tile!;
     const pixels = (v: typeof vram, tile: number) => Array.from({ length: 64 }, (_, y) => Array.from(v.words.subarray((256 + (tile >> 2) * 64 + y) * 1024 + 8 * 64 + (tile & 3) * 16, (256 + (tile >> 2) * 64 + y) * 1024 + 8 * 64 + (tile & 3) * 16 + 16)));
     expect(pixels(vram, main)).toEqual(pixels(world.room(from).vram, want));
+    // Dark Ruins has the game's only four cells that are drawn and yet a hole: they stay one, like every surface and height.
+    const ruins = entry(0x0b).level, ruined = parseLevel(compileLevel(ruins.bytes, ruins, [{ type: 'look', area: 0x0b, ground: { from, look: 0 } }], world.context(0x0b)).bytes).terrain!;
+    expect(ruins.terrain!.cells.filter((c) => c & 1 && c & 0x800).length).toBe(4);
+    expect([...ruined.cells].map((c) => (c & 0xfffffc05) >>> 0)).toEqual([...ruins.terrain!.cells].map((c) => (c & 0xfffffc05) >>> 0));
+    expect([...ruined.heights]).toEqual([...ruins.terrain!.heights]);
     expect(() => compileLevel(entry(7).level.bytes, entry(7).level, [{ type: 'look', area: 7, ground: { from, look: 0 } }], world.context(7))).toThrow(/no ground of its own/);
     expect(skyPieces(after).length).toBe(skyPieces(level).length);
   });

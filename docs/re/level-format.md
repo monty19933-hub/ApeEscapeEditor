@@ -44,7 +44,7 @@ Area 3, entry 0: pos `(3840,-1536,-7296)`.
 
 ## 3. Exits / triggers (`0x240`) — C layout, semantics confirmed by data
 
-`u32 n`, then n × 0x28 bytes of i32: `type` (0 = sphere, 1 and 2 = box, 3 = started by a script, not by position; type 2 takes a separate path when `G+0x120 == 0x11`), `x,y,z`, `w4` (1536/2048), `half_x,half_y,half_z`, **`to_area`**, **`to_start`**.
+`u32 n`, then n × 0x28 bytes of i32: `type` (0 = sphere, 1 and 2 = box, 3 = shut until the room's program turns it into type 0, [story-events.md](story-events.md); type 2 takes a separate path when `G+0x120 == 0x11`), `x,y,z`, `w4` (1536/2048), `half_x,half_y,half_z`, **`to_area`**, **`to_start`**.
 **The check, `0x80010D80`** — C (code; moving an exit is proven in-game). It is called in two ways:
 
 * With 0: is Spike's distance to the exit's centre smaller than `w4`? Then the next room is loaded ahead.
@@ -197,10 +197,11 @@ Ground query `0x8004D8C0(x, y, z)` (only caller `0x80043400`, the "ground height
 | 0x37–0x3A | 0x80–0x8C | `0x8004E8F8` | ledge line on a cell diagonal | 99 |
 | 0x4A–0x4D | – | `0x8004E444` | ledge anywhere in the cell (block C only) | – |
 | 0x55–0x58 | – | `0x8004F000` | free-size ramp over the whole extent, 0→p1 towards +z, −x, −z, +x (flat p1 when p0 or p2 ≤ 64). Block C only | – |
+| 0x59 | – | – | iron pole to climb, 64 × p1 × 64 (class 9). Spike climbs trunks (0x3B) as well: [gameplay-ram.md §7.3](gameplay-ram.md#73-how-far-spike-gets--g) (G) |
 | 0x36, 0x44, 0x4E–0x51 in block C class 3 | – | `0x8004F438` (+ `0x8004FF20`) | circular wall: ring of radius p0, thickness max(64, 7.5 % of p0); 0x4E–0x51 keep one half (z<, x<, z>, x> centre) | – |
 | 0x46–0x49, 0x53/0x54, 0x52 in block C class 3 | – | `0x8004F984`, `0x800500D8` | quarter-circle ramps (79 records), whole tubes (10 in the game's rooms, 19 on the whole disc), and a mark without collision: §5.4a | – |
 
-Ledge shapes return "no hit" unless `G+0x296 == 1`. That mode is set only by the player routine at `0x80063FD0` (airborne probe in front of the player; H: ledge grab/hang). They are ±64-unit-wide strips at height p1, so they are not floors or walls. `collision_tris` draws them as thin yellow strips.
+**Ledge shapes are thin walls — C, in-game** (rooms `0B`, `0F`, `15`; an earlier version of this page called them "not floors or walls"). Spike stops 76 in front of the line and gets no further, from either side, so they are the game's **fences**: some 770 records in all rooms, nearly all with the attribute 0x4006. He can go over one where he can stand higher than its top (p1). The ground query still answers "no hit" for them unless `G+0x296 == 1`, a mode that only the routine at `0x80063FD0` sets (airborne probe in front of the player; H: grabbing an edge). `collision_tris` draws them as thin yellow strips. In `packages/core/src/game/footing.ts` they count as solid within 48 of the line. None of the 3,559 places that the Randomizer may give to a monkey lies behind one.
 
 Open floors usually have no records: the floor is then the terrain heightfield, whose attribute is the high half of the terrain cell word (`0x80043520`).
 
@@ -212,8 +213,8 @@ Open floors usually have no records: the floor is then the terrain heightfield, 
 | bit0 = 0, bits1–3 = 0–5 | row of the 16-byte table `0x800AEF60` (acceleration/friction, max-slope values). 3 = the standard row; 4 and 5 have much lower acceleration values | walkable. 0x0006 is the default (95 % of records) | `solid` / `lowgrip` |
 | bit0 = 0, bits1–3 = 6, 7 | `0x80062630`: slope vector ×56 is added to the player velocity (no table row) | slide surface (player slides downhill) | `slide` |
 | 0x2000 | `0x80078DE8`: record skipped when the caller's mode argument is 2 | H | – |
-| 0x4000 | `0x80064114`: the `G+0x296=1` probe result is rejected | H: no ledge grab here | `nograb` |
-| 0x8000 | `0x80079A28(shapeword, attr&0x8000)`: with `G+0x296 == 0` it makes ledge-class shapes solid; with `G+0x296 == 2` (set at `0x8005A280`, gimmick code) the record is ignored | H: invisible barrier. In area 2, 227 of 316 such records contain no render vertices (26 of 287 for the others) | `barrier` |
+| 0x4000 | `0x80064114`: the `G+0x296=1` probe result is rejected | H: no edge to grab here. Nearly all fences carry it (0x4006) and hold Spike all the same (G) | `nograb` |
+| 0x8000 | `0x80079A28(shapeword, attr&0x8000)`: with `G+0x296 == 0` it makes ledge-class shapes solid for that query (fences without the bit hold Spike too, G); with `G+0x296 == 2` (set at `0x8005A280`, gimmick code) the record is ignored | H: invisible barrier. In area 2, 227 of 316 such records contain no render vertices (26 of 287 for the others) | `barrier` |
 
 Attribute values on the disc: 0x0006 (default), 0x8000, 0x4006, 0xC000, 0x4000, 0x000C/0x000E (slide: areas 3, 0x13, 0x24, 0x32, 0x37 and terrain of 4, 6, 0xA, 0x4E…), 0x000A (areas 0x23, 0x32), 0x0005 (hazard2, area 0x27), terrain-only 0x0001 (hazard0, Frosty Retreat/Hot Springs) and 0x0003 (hazard1, Snowy Mammoth).
 
@@ -232,7 +233,7 @@ Not bound to the grid. Tested by the ground query (`0x8004DC44`, function `0x800
 | +0x0C | s16 | runtime: passes since the last place ([moving-things.md](moving-things.md)); 0 in all 3,844 records | C |
 | +0x0E | s16 | **geometry instance index** drawn for this volume, −1 = none. The instance position equals the volume position (±64) in 1,084 of 1,090 linked records | C |
 | +0x10 | u16 | `shape | rot<<10 | class<<12` (same shape numbers as §5.2; class 0 box, 2 ramp, 3 cylinder, 4 prism, 9 pole; classes 1/3 also cover the block-C-only shapes 0x24/0x25, 0x46–0x54) | C |
-| +0x12 | u16 | low byte = **kind**: 0 static, or falls (3,259), 1 can be pushed (3), 2 moves along a way (249), 3 goes round or turns (54), 9 **trigger zone** (226), 0x0A–0x0E others: all in [moving-things.md](moving-things.md). High byte for kind 9 = zone type: 1 water (105 zones, attribute 0), 4 (attribute 5: hazard2, e.g. the lava of area 4), 5 (attribute 1: hazard0, 49 zones under pits), 0/2/3/8 (H) | C values / H names |
+| +0x12 | u16 | low byte = **kind**: 0 static, or falls (3,259), 1 can be pushed (3), 2 moves along a way (249), 3 goes round or turns (54), 9 **trigger zone** (226), 0x0A–0x0E others: all in [moving-things.md](moving-things.md). High byte for kind 9 = zone type: 1 water (105 zones, attribute 0), 4 (attribute 5: hazard2, e.g. the lava of area 4 and the hot metal of `3B`: it burns and flings Spike some 1,500 high, and he can steer while he flies, G), 5 (attribute 1: hazard0, 49 zones under pits), **2 conveyor belt** (9: `3C`, `3D`, `51`; G: carries Spike along by word 2 of its block E record each pass, 24 in `3D`, 16 in the others; he runs 30, and in the air it does not carry him), 3 (26: `0C`, `1D`, `35`, `43`; H: a current of air, also with word 2 as its strength, and in `1D` on and off), 0/8 (H) | C values / H names |
 | +0x14 | u16 | surface attribute word (§5.3) | C |
 | +0x16 | u16 | copied to ground-info +0xA. 0 in 3,575 records, otherwise 2–17 | ? |
 | +0x18 | u16 | flags: 0x8000 = not a collider (all kind-9 zones), low four bits 1 stands still, 2 moves, 3 nothing; 0x0100 set by the "come near" event | C |
@@ -311,7 +312,7 @@ Cost: block C is written once more, so the first solid copy grows a room by a fe
 - nodes at +0x488: (links_off−0x488)/24 nodes × 24 B: `u32 flags`, `s16 x,y,z`, `u8 nlinks`, `u8 ?`, `u32` runtime link ptr, 8 B unknown;
 - links at links_off: consecutive u16, `nlinks` for each node in node order. Low 10 bits = number of the other node. `0xC000` = both directions; `0x8000` and `0x4000` are the two halves of a one-way link, one at each end (C as layout: all 27,492 links of the game have their counterpart; H which half may be walked).
 
-Node flags: 0 for most. `0x80000` = a waiting place (H; 99 monkeys start on one). `0x400` = **a seat on something that moves** (C, in-game): exactly nine monkeys start on such a node (rooms 0x04, 0x05, 0x16, 0x17, 0x1B, 0x1D, 0x3D, 0x3E and the demo 0x63: Barney "Can't get down", Rocky "Triceratops wrangler", Quirck in the flesh, Hurt "Deadly in his robo-tank", …). In the running original they are 455 to 9097 units from the network, because the game puts them on their mount. Other flags are unknown.
+Node flags: 0 for most. `0x80000` = a waiting place (C and in-game, §6.3; 99 monkeys start on one). `0x8010` = **a hiding place** (G, `33`, on the original and a mixed disc alike): a frightened monkey sits there in action 66, where neither net, club nor punch touches it, and comes out once Spike is some 2,400 away (not yet at 1,600). `0x4000` with `0x100000` = up in a tree (G, `06`): it sits 430 above the ground, and the club against the trunk shakes it down. `0x400` = **a seat on something that moves** (C, in-game): exactly nine monkeys start on such a node (rooms 0x04, 0x05, 0x16, 0x17, 0x1B, 0x1D, 0x3D, 0x3E and the demo 0x63: Barney "Can't get down", Rocky "Triceratops wrangler", Quirck in the flesh, Hurt "Deadly in his robo-tank", …). In the running original they are 455 to 9097 units from the network, because the game puts them on their mount. Other flags are unknown.
 
 The network of a room falls into separate parts; most monkeys have one to themselves. 98 % of the links rise 320 units or less, and most are shorter than 1024. Code: `packages/core/src/game/monkeyPaths.ts`; `placesNear` gives the nodes a monkey can be moved to so that whoever could reach it before still can: two-way links only, at most 256 up or down (Spike's single jump is 338) and 1024 long, flags 0 or 0x80000, nothing for a monkey on a seat.
 
@@ -392,6 +393,12 @@ Attack 2 is throwing a banana peel, attack 7 a hit from close by. When actor +0x
 
 **The editor's sliders** (`packages/core/src/game/monkeyTemper.ts`) use the radar's bars as steps, because the game's own monkeys follow them: speed bars 1–5 go with +0x04 of about 150, 190, 215, 250, 350; attack bars with the chances; alertness bars with the distances, where 5 is mostly +0x1A = 9999. Speed writes +0x02 and +0x04, attack the chances of all attacks a monkey has (and gives it peels and hits if it had none), alertness +0x0E … +0x1A, and the card +0x1C follows; its level is 0.45 × the sum of the bars, within one of the game's for more than three quarters of its monkeys. Attack 0 and alertness 0 do not occur in the game; both are proven below.
 
+**Waiting monkeys and alertness 0 — C, in-game (2026-12-28).** Whenever a calm monkey (actor +0x79 = 0) gets to a node with flag `0x80000`, at the
+start or while strolling, `0x80040FCC` puts it into the waiting pose (`0x80035918`, actions 0x32–0x34). Until it notices Spike, **nothing touches it**: 13 blows with net,
+club and punch on the monkey in the metal box of `3F` did nothing. It wakes when Spike runs closer than +0x0E, or at three times +0x1A. Up to version 1.6 the editor wrote 0
+into all seven words for “alertness 0”, by the slider as well as in the Randomizer; such a monkey slept for good, and in TV Tower, where all 12 are needed, the level could not be
+finished. Now +0x1A is 100: it woke with Spike next to it and was caught at the second swing (with 60 at the fourth). No waiting monkey of the original has 0 there.
+
 **In-game (2026-12-24):** single words changed in memory (room 0x29, 0x02), then three discs with all 215 monkeys changed, watched in rooms 0x29, 0x03, 0x18, 0x0B, 0x3A, 0x21, ten seconds each: speed 5 ran at 259, speed 1 at 111, as calculated; attack 0 attacked 0 times, attack 5 12 times, the original 5 times; with alertness 0 Spike was noticed 0 times out of 77, in the original 7 of 39. The radar shows the bars, also none at all. A very fast monkey and two oblivious ones were caught.
 
 The chooser (`0x8003710C`) draws a random number, compares it with chance and distance, and writes the action to actor +0x78 and the shots (× factor) to +0x222. In the game red monkeys usually have gun and missiles, green ones missiles, black ones the gun, and many yellow ones the ray gun; several weapons at once occur in original profiles.
@@ -408,7 +415,7 @@ In-game (docs/proofs, `phase5-monkey-dress.jpg`): all seven colours in area 0x02
 
 ## 7. Gimmicks (section 4) — C layout
 
-`u32 g` groups (`G+0x288`), then g × `{s16 count, s16 ?, s16 first, s16 ?}`, then Σcount × 0x18-byte records (`G+0x220`). Each group is initialised by a per-area handler list at `0x800AF868[area]` (12-byte entries, functions in EXE/overlay). The record contents are interpreted by those handlers (H: moving platforms, doors and similar). In records seen so far, `s16` +0x00 is the type and `s16` +0x04 a block C volume index.
+`u32 g` groups (`G+0x288`), then g × `{s16 count, s16 ?, s16 first, s16 ?}`, then Σcount × 0x18-byte records (`G+0x220`). Each group is initialised by a per-area handler list at `0x800AF868[area]` (12-byte entries, functions in EXE/overlay). The record contents are interpreted by those handlers; `s16` +0x00 is the type and `s16` +0x04 a block C volume index (§7.0).
 
 **Hint robots — C, in-game.** Record type 34, handlers `0x80091060` (init) and `0x80091178` (update). 107 in the game's rooms and 8 in the demo rooms, at most 4 in a room. The game's own fields of the 24-byte record (12 × s16):
 
@@ -423,6 +430,29 @@ In-game (docs/proofs, `phase5-monkey-dress.jpg`): all seven colours in area 0x02
 | +0x12 | text number (§7.2) |
 
 Moving the volume moves the robot; parking it outside the map removes robot and tip. Robots close to a room's start already talk during the arrival run, afterwards only when touched.
+
+### 7.0 Doors, switches and other mechanisms — G where nothing else is said
+
+Records of 12 × s16. Word 0 is the type, word 1 the state in the running game (3 idle or closed, 4 locked, 5 open or used), word 2 the block C volume. **Records name each other by their number in the room.** Found while a script played a mixed game over the original land (`research/mix_player.py`).
+
+| Type | What | Words |
+|---|---|---|
+| 1 | door that opens by itself; one with look 10 or 11 only when its switches are used | 4 look, 8 switch it waits for |
+| 101 | gate that stays shut until its switch is used | 4 look |
+| 2 | **switch** | 4 look: 50 floor plate, 41–45 red target (club or slingback), 55–58 big wooden wheel (blows of the club turn word 11 up to 3072). **6 = the record it works**; −1 = the stage's own program looks at it (`55`: sets event 13, G; `52`, `54`: H) |
+| 12 | gate that wants two plates at the same time (`50`) | 6 and 7 the gates, 8 and 9 the plates. G: with the RC car on one and Spike on the other the first gate rises (its record 4 → 5 → 1); it falls shut as soon as he steps off, and only with the Super Hoop is he through in time |
+| 28 | display with little monkeys next to a gate; its program (`0x80092E74`) goes over as many of them as are caught (what they look like then: H) | 4 how many: `14` 3, `1A` 5, `2E` 5, `35` 3, `39` 3, `41` 3, `42` 3, `4F` 2; 5 the record of the counter it shows. In `50` the two records have 0 and stand beside the double gate |
+| 0, program `0x80090D94` | **counter of caught monkeys**. The gate is opened by it, or by another record that looks at it | 4: 0 = those of this room (`0x80097454`), 1 = **those of the whole level** (`0x80097504`); 5 how many, 6 the record it then works, −1 none. Of the rooms with a display `14`, `35` and `4F` count the room, `1A`, `2E`, `39`, `41` and `42` the level (Cc; G for `2E`) |
+| 9 | wall or block that breaks | 36 of them. 4: **1 = only the Magic Punch** (`08`, `0D`, `0F`, `11`, `1C`, `2A`, `2F`, `38`, `3A`, `3B`, `42`), −1 = any blow (`11`, `15`, `18`, `1D`, `43`, `4B`, `54`). `12` has a program of its own (`0x8013E208`) |
+| 17 | **metal box with a monkey in it** (`2D`, `3F`, `42`, `50`) | the same program as 9 (`0x800913EC`), and 4 is 1 in all four. One blow of the Magic Punch opens it, word 1 becomes 1. G in `3F` on the original: club, Super Hoop and the three kinds of pellets arrive and do nothing. A blow leaves its mark in the volume's word +0x1E: club `0x0024`, hoop `0x0012`, punch `0x0836`, pellets `0x0D02`, `0x0E36` (explosive), `0x0F24` (guided); the program asks for `0x08xx` |
+| 16 | block to push | [moving-things.md §6](moving-things.md) |
+| 34 | hint robot | below |
+| 37 | wagon | [bosses.md](bosses.md) |
+| 47 | gate opened by a plate (`4E`) | |
+
+Whoever takes monkeys out of a room with a type 28 display leaves its gate shut for good if fewer than that many remain.
+
+**Lifts** are volumes of kind 2 that wait (low digit of the flags 1, bit 0x8000 clear): they start when Spike stands on them, and he can step off at the top. **Pits**: the deadly zone (kind 9, zone type 5, attribute 1) is a layer *above* the lowest ground; one falls through it (`4F`: zone from −2048 to −5120, terrain at 0 below). In `3A` a zone ends exactly at the height of the floor, and touching it kills all the same (G).
 
 ### 7.1 Handler lists — C, in-game
 

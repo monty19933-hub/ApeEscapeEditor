@@ -21,7 +21,7 @@ export const SURFACE_INFO: Record<string, { label: string; color: [number, numbe
   slide: { label: 'Slippery slope', color: [80, 220, 255] },
   lowgrip: { label: 'Low grip', color: [60, 120, 255] },
   barrier: { label: 'Invisible barrier', color: [255, 0, 255] },
-  ledge: { label: 'Ledge grab line', color: [255, 230, 0] },
+  ledge: { label: 'Fence (thin wall)', color: [255, 230, 0] },
   hazard0: { label: 'Pit / drown', color: [255, 0, 0] },
   hazard1: { label: 'Hazard (damage)', color: [255, 90, 0] },
   hazard2: { label: 'Hazard (damage)', color: [200, 0, 120] },
@@ -260,8 +260,13 @@ export function volumeSurface(v: CollisionVolume): HeightFn | null {
   return (lx, lz) => (Math.abs(lx) <= p0 && Math.abs(lz) <= p2 ? (shaped ? collSurface(v.shape, v.p, lx, lz) : p1) : null);
 }
 
-/** Lines to hang on to, which are neither floor nor wall. */
+/** Lines without a floor. They are thin walls: fences, grilles and railings that nobody gets through (seen in the game). */
 export const isLedge = (shape: number): boolean => shape in LEDGE;
+/** Whether a place in a grid cell (from its middle) is within `near` of such a line. */
+export const atLedge = (shape: number, lx: number, lz: number, near: number): boolean => (LEDGE[shape] ?? []).some(([x0, z0, x1, z1]) => {
+  const ax = x0 * 256, az = z0 * 256, dx = x1 * 256 - ax, dz = z1 * 256 - az, t = Math.max(0, Math.min(1, ((lx - ax) * dx + (lz - az) * dz) / (dx * dx + dz * dz)));
+  return Math.hypot(lx - ax - t * dx, lz - az - t * dz) <= near;
+});
 /** Ramps in a quarter circle, tubes, and marks without collision. */
 export const isCurved = (shape: number): boolean => isCurve(shape) || isTube(shape) || shape === NOTHING;
 
