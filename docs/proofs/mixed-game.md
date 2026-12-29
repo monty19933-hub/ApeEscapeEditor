@@ -78,11 +78,23 @@ The last five sit in or on something, and each has its own trick: a triceratops,
 
 ## After the credits
 
+**In the playthrough itself** the way back ended in the second level. Fossil Field was completed; in Molten Lava the triceratops' monkey stayed behind, and the script could not leave the level by the pause menu (its key presses were too long; corrected since).
+
+**Second visits, tried by themselves.** All 18 levels were set as cleared in memory and entered through the Time Station with all gadgets, to catch every monkey there is. Like this:
+
+| | |
+|---|---|
+| completed with every monkey | 10 levels: Fossil Field, Primordial Ooze, Cryptic Relics, Crabby Beach, Coral Cave, Wabi Sabi Wall, TV Tower, Crumbling Castle, Hot Springs, Frosty Retreat |
+| one monkey left | 7 levels: Molten Lava, Thick Jungle, Dark Ruins, Dexter's Island, Snowy Mammoth, Sushi Temple, City Park |
+| three left | Specter's Factory |
+
+170 of 180 monkeys, with 272 helps. Of the ten left behind, five are those the script never caught anywhere, and the other five (`09` 2, `1D` 2, `26` 3, `36` 0, `38` 1) were netted in other runs.
+
 **The last arena** was tried by itself: all monkeys but those of Fossil Field and Primordial Ooze were set as caught in memory, the script caught the ten that were left without help, the arena opened, Specter was beaten and the ending ran.
 
 ## What was not shown
 
-* **A mixed game with all 204 monkeys in one go.** The script never caught five of them (above), so the last arena stays shut in its own playthrough.
+* **A mixed game with all 204 monkeys in one go.** The script never caught five of them (above), so the last arena stayed shut in its playthrough.
 * **How hard a mixed game is**, and whether it is fun. No person has played one from start to end yet.
 * Other codes. One mix was played to the credits; of others only the rooms were loaded and looked at ([overview](README.md)).
 * A race won in a mixed game. The script came in second in both.
